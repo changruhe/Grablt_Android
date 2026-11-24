@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.FormBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
@@ -18,7 +19,14 @@ object WeiboService {
         Regex("""weibo\.com/[0-9]+/([0-9A-Za-z]+)"""),
     )
 
+    private val fidRegex = Regex("""(?:fid=|/tv/show/)(\d+:\d+)""")
+    private const val DESKTOP_UA =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
     suspend fun extract(client: OkHttpClient, url: String): ExtractionResult = withContext(Dispatchers.IO) {
+        fidRegex.find(url)?.groupValues?.get(1)?.let { fid ->
+            return@withContext extractVideoShow(client, url, fid)
+        }
         val bid = resolveBid(client, url)
         val cookies = visitorCookies(client)
         val request = Request.Builder()
@@ -79,6 +87,65 @@ object WeiboService {
         val sub = capture(Regex(""""sub":"([^"]+)""""), s2) ?: throw GrabError("微博访客授权失败")
         val subp = capture(Regex(""""subp":"([^"]+)""""), s2) ?: ""
         "SUB=$sub; SUBP=$subp; mweibo_bff=1"
+    }
+
+    /** video.weibo.com/show?fid=xxx 或 weibo.com/tv/show/xxx：走 PC 组件接口 Component_Play_Playinfo */
+    private suspend fun extractVideoShow(client: OkHttpClient, link: String, fid: String): ExtractionResult {
+        val cookies = visitorCookies(client)
+        val page = java.net.URLEncoder.encode("/tv/show/$fid", "UTF-8")
+        val form = FormBody.Builder()
+            .add("data", """{"Component_Play_Playinfo":{"oid":"$fid"}}""")
+            .build()
+        val request = Request.Builder()
+            .url("https://weibo.com/tv/api/component?page=$page")
+            .header("User-Agent", DESKTOP_UA)
+            .header("Referer", "https://weibo.com/tv/show/$fid")
+            .header("Cookie", cookies)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .post(form)
+            .build()
+        val body = client.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) throw GrabError("微博视频接口返回异常（${resp.code}）")
+            resp.body?.string() ?: throw GrabError("微博视频接口返回异常")
+        }
+        val obj = org.json.JSONObject(body)
+        if (obj.optString("code") != "100000") throw GrabError("微博视频获取失败（${obj.optString("msg").ifEmpty { "code=${obj.optString("code")}" } }）")
+        val info = obj.optJSONObject("data")?.optJSONObject("Component_Play_Playinfo")
+            ?: throw GrabError("微博视频数据为空，可能已删除")
+        val urls = info.optJSONObject("urls") ?: throw GrabError("微博视频地址缺失")
+        data class Q(val rank: Int, val url: String, val w: Int, val h: Int)
+        val ranked = mutableListOf<Q>()
+        for (key in urls.keys()) {
+            var u = urls.str(key) ?: continue
+            if (u.startsWith("//")) u = "https:$u"
+            val m = Regex("""(\d{3,4})x(\d{3,4})""").find(u)
+            val w = m?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val h = m?.groupValues?.get(2)?.toIntOrNull() ?: 0
+            ranked += Q(maxOf(w, h), u, w, h)
+        }
+        if (ranked.isEmpty()) throw GrabError("微博视频地址缺失")
+        val best = ranked.sortedByDescending { it.rank }
+        val author = info.str("author") ?: info.str("nickname")
+        var cover = info.str("cover_image")
+        if (cover != null && cover.startsWith("//")) cover = "https:$cover"
+        val title = info.str("title") ?: (author?.let { "$it 的微博视频" } ?: "微博视频")
+        return ExtractionResult(
+            platform = Platform.WEIBO,
+            title = title.take(40),
+            author = author,
+            coverUrl = cover ?: best.first().url,
+            items = listOf(
+                MediaItem(
+                    kind = MediaKind.VIDEO,
+                    previewUrl = cover,
+                    videoUrls = best.map { it.url },
+                    width = best.first().w.takeIf { it > 0 },
+                    height = best.first().h.takeIf { it > 0 },
+                    referer = REFERER,
+                )
+            ),
+            link = link,
+        )
     }
 
     fun buildResult(status: JSONObject, link: String): ExtractionResult {

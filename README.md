@@ -2,8 +2,8 @@
 
 与 iOS 版功能一一对应的安卓实现：粘贴分享文案 → 自动提取 → 视频（最高清晰度）/ 图片 / Live Photo 存入相册。纯本机运行，无后端。
 
-- **APK**：`GrabIt-android-v1.0.2-debug.apk`（debug 签名，直接安装即可，不限 7 天）
-- 当前版本：v1.0.2（修复状态栏/挖孔遮挡、Android 11+ 微博/相册跳转的包可见性；v1.0.1 抖音改为纯 HTTP 解析）
+- **APK**：`GrabIt-android-v1.0.3-debug.apk`（debug 签名，直接安装即可，不限 7 天）
+- 当前版本：v1.0.3（新增微博短视频 video.weibo.com/show?fid= 链接支持，取最高清晰度；v1.0.2 修复状态栏/挖孔遮挡、包可见性；v1.0.1 抖音改为纯 HTTP 解析）
 - **系统要求**：Android 10（API 29）及以上，面向 **Android 17（API 37）** 开发
 - **技术栈**：Kotlin + Jetpack Compose + Material 3（官方按钮 / 文本框样式），OkHttp
 
@@ -13,7 +13,7 @@
 
 命令行安装：
 ```
-adb install -r GrabIt-android-v1.0.2-debug.apk
+adb install -r GrabIt-android-v1.0.3-debug.apk
 ```
 
 ## 功能对齐（与 iOS 版一致）
@@ -24,7 +24,7 @@ adb install -r GrabIt-android-v1.0.2-debug.apk
 | 清空 | 同时清文本、解析记录、缓存 |
 | 小红书 | 解析分享页，视频优先网页流（无水印），实况图识别为 Live Photo |
 | 抖音 | 纯 HTTP：注册 ttwid → 分享页 SSR 内嵌作品数据 → 无水印 play 接口（1080p 优先）；图集按图片保存（抖音实况视频需签名接口，安卓端保存为静态图） |
-| 微博 | 访客授权 + statuses/show 接口 |
+| 微博 | 访客授权 + statuses/show；短视频（video.weibo.com/show?fid=）走 PC 组件接口 Component_Play_Playinfo，按分辨率取最高 |
 | Live Photo | 安卓等价实现 **Motion Photo**（JPEG 内嵌 MP4 + XMP），Google 相册 / 三星相册等可识别为动态照片；静图过小时用视频首帧，视频超 3 秒自动裁剪 |
 | 保存位置 | 视频 `Movies/取片`，图片与动态照片 `Pictures/取片`（无需存储权限） |
 | 打开相册 / 打开微信 | 仅在全部素材处理完成后显示，位于卡片右下 |
@@ -66,5 +66,5 @@ download_video_android/
 │                  Downloader / GallerySaver(MediaStore + MotionPhoto) / CacheManager
 ├── app/src/test/  JVM 单测
 ├── .tools/        便携工具链（已 gitignore）
-└── GrabIt-android-v1.0.2-debug.apk
+└── GrabIt-android-v1.0.3-debug.apk
 ```

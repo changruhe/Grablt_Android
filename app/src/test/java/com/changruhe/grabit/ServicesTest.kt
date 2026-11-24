@@ -77,6 +77,15 @@ class ServicesTest {
     }
 
     @Test
+    fun weiboVideoShowFidExtractsHighestQuality() = runBlocking {
+        val result = WeiboService.extract(client, "https://video.weibo.com/show?fid=1034:5368685578092546")
+        println("Weibo show: ${result.title} | ${result.items.first().videoUrls.first()}")
+        assertEquals(MediaKind.VIDEO, result.items.first().kind)
+        val first = result.items.first().videoUrls.first()
+        assertTrue(first.contains("1440p") || first.contains("1080p"))
+    }
+
+    @Test
     fun weiboVideoExtractsStream() = runBlocking {
         val result = WeiboService.extract(client, "https://weibo.com/2060112437/5366755404811110")
         println("Weibo: ${result.title} | ${result.items}")
