@@ -1,0 +1,169 @@
+package com.changruhe.grabit.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+
+object XhsService {
+    const val MOBILE_UA =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1"
+    private const val REFERER = "https://www.xiaohongshu.com/"
+    private val noteIdRegex = Regex("""/(?:explore|discovery/item|item)/([0-9a-f]{24})""")
+
+    suspend fun extract(client: OkHttpClient, url: String): ExtractionResult = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url).header("User-Agent", MOBILE_UA).build()
+        client.newCall(request).execute().use { resp ->
+            val body = resp.body?.string() ?: throw GrabError("小红书链接打开失败")
+            val finalUrl = resp.request.url.toString()
+            if (!body.contains("__INITIAL_STATE__")) throw GrabError("小红书页面数据被拦截，换个链接试试")
+            val noteId = noteIdRegex.find(finalUrl)?.groupValues?.get(1) ?: ""
+            val json = parseState(body) ?: throw GrabError("小红书数据解析失败")
+            val note = locateNote(json, noteId) ?: throw GrabError("未能读取笔记内容（可能需要登录或链接失效）")
+            buildResult(note, url)
+        }
+    }
+
+    fun parseState(html: String): JSONObject? {
+        val marker = "window.__INITIAL_STATE__="
+        val start = html.indexOf(marker)
+        if (start < 0) return null
+        val rest = html.substring(start + marker.length)
+        val end = rest.indexOf("</script>")
+        if (end < 0) return null
+        var raw = rest.substring(0, end).trim().trimEnd(';')
+        if (raw.endsWith("undefined")) raw = raw.dropLast("undefined".length) + "null"
+        for (attempt in listOf(raw, raw.replace("undefined", "null"))) {
+            try {
+                return JSONObject(attempt)
+            } catch (_: Exception) {
+            }
+        }
+        return null
+    }
+
+    fun locateNote(json: JSONObject, noteId: String): JSONObject? {
+        val mobileNote = json.optJSONObject("noteData")?.optJSONObject("data")?.optJSONObject("noteData")
+        if (mobileNote != null && (mobileNote.has("noteId") || mobileNote.has("imageList") || mobileNote.has("video"))) {
+            return mobileNote
+        }
+        val detailMap = json.optJSONObject("note")?.optJSONObject("noteDetailMap")
+        if (detailMap != null) {
+            if (noteId.isNotEmpty()) {
+                detailMap.optJSONObject(noteId)?.optJSONObject("note")?.let { return it }
+            }
+            for (key in detailMap.keys()) {
+                detailMap.optJSONObject(key)?.optJSONObject("note")?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private data class StreamCandidate(
+        val w: Int, val h: Int, val bitrate: Int, val isH264: Boolean, val isWeb: Boolean,
+        val url: String, val backups: List<String>,
+    )
+
+    private fun collectStreams(stream: JSONObject?): List<StreamCandidate> {
+        if (stream == null) return emptyList()
+        val out = mutableListOf<StreamCandidate>()
+        for (codec in stream.keys()) {
+            val arr = stream.optJSONArray(codec) ?: continue
+            for (i in 0 until arr.length()) {
+                val v = arr.optJSONObject(i) ?: continue
+                val url = v.str("masterUrl") ?: v.str("master_url") ?: continue
+                val desc = v.str("streamDesc") ?: v.str("stream_desc") ?: ""
+                out += StreamCandidate(
+                    w = v.intOr("width", "masterWidth"),
+                    h = v.intOr("height", "masterHeight"),
+                    bitrate = v.intOr("avgBitrate", "avg_bitrate"),
+                    isH264 = codec == "h264",
+                    isWeb = desc.uppercase().contains("WEB"),
+                    url = url,
+                    backups = v.strings("backupUrls") + v.strings("backup_urls"),
+                )
+            }
+        }
+        return out
+    }
+
+    fun buildResult(note: JSONObject, link: String): ExtractionResult {
+        val title = note.str("title") ?: note.str("desc")?.take(30) ?: ""
+        val author = note.optJSONObject("user")?.str("nickname") ?: note.optJSONObject("user")?.str("nickName")
+        val cover = note.optJSONObject("cover")?.str("url")
+            ?: (note.optJSONArray("imageList")?.optJSONObject(0)?.str("url"))
+        val items = mutableListOf<MediaItem>()
+        val type = note.str("type") ?: ""
+
+        if (type == "video") {
+            val video = note.optJSONObject("video")
+            if (video != null) {
+                val media = video.optJSONObject("media") ?: video
+                val best = collectStreams(media.optJSONObject("stream"))
+                    .sortedWith(
+                        compareByDescending<StreamCandidate> { it.isWeb }
+                            .thenByDescending { it.h }
+                            .thenByDescending { it.isH264 }
+                            .thenByDescending { it.bitrate }
+                    ).firstOrNull()
+                if (best != null) {
+                    val coverImage = video.optJSONObject("image")
+                    items += MediaItem(
+                        kind = MediaKind.VIDEO,
+                        previewUrl = pickImageUrl(coverImage) ?: cover,
+                        videoUrls = listOf(best.url) + best.backups,
+                        width = best.w.takeIf { it > 0 },
+                        height = best.h.takeIf { it > 0 },
+                        referer = REFERER,
+                    )
+                }
+            }
+        }
+
+        if (items.isEmpty()) {
+            val imageList = note.objects("imageList").ifEmpty { note.objects("image_list") }
+            for (img in imageList) {
+                val live = img.optBoolean("livePhoto", img.optBoolean("live_photo", false))
+                var streamVideoUrls: List<String> = emptyList()
+                if (live) {
+                    streamVideoUrls = collectStreams(img.optJSONObject("stream"))
+                        .sortedWith(compareByDescending<StreamCandidate> { it.h }.thenByDescending { it.isH264 })
+                        .map { it.url }
+                }
+                val imageUrl = pickImageUrl(img)
+                items += MediaItem(
+                    kind = if (live && streamVideoUrls.isNotEmpty()) MediaKind.LIVE else MediaKind.IMAGE,
+                    previewUrl = imageUrl,
+                    imageUrl = imageUrl,
+                    videoUrls = streamVideoUrls,
+                    width = img.intOr("width").takeIf { it > 0 },
+                    height = img.intOr("height").takeIf { it > 0 },
+                    referer = REFERER,
+                )
+            }
+        }
+
+        return ExtractionResult(
+            platform = Platform.XHS,
+            title = title.ifEmpty { "小红书笔记" },
+            author = author,
+            coverUrl = cover ?: items.firstOrNull()?.previewUrl,
+            items = items,
+            link = link,
+        )
+    }
+
+    fun pickImageUrl(dict: JSONObject?): String? {
+        if (dict == null) return null
+        val infoList = dict.objects("infoList").ifEmpty { dict.objects("info_list") }
+        if (infoList.isNotEmpty()) {
+            val scenes = setOf("H5_PRV", "WB_PRV", "CRD_WM_PRV")
+            val preferred = infoList.firstOrNull { info ->
+                (info.str("imageScene") ?: info.str("image_scene"))?.let { it in scenes } == true
+            }
+            ((preferred ?: infoList.last()).str("url"))?.let { return it }
+        }
+        return dict.str("url") ?: dict.str("urlDefault") ?: dict.str("url_default")
+    }
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- 下载箭头：竖杆 + 三角头 -->
+    <path android:fillColor="#007AFF"
+        android:pathData="M48,22 L60,22 L60,48 L73,48 L54,69 L35,48 L48,48 Z" />
+    <!-- 底部托盘 -->
+    <path android:fillColor="#007AFF"
+        android:pathData="M28,76 L80,76 A4,4 0 0 1 80,84 L28,84 A4,4 0 0 1 28,76 Z" />
+</vector>
