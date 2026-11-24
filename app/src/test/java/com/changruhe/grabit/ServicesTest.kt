@@ -1,6 +1,7 @@
 package com.changruhe.grabit
 
 import com.changruhe.grabit.data.DouyinService
+import com.changruhe.grabit.data.KuaishouService
 import com.changruhe.grabit.data.LinkParser
 import com.changruhe.grabit.data.MediaKind
 import com.changruhe.grabit.data.Platform
@@ -49,6 +50,14 @@ class ServicesTest {
         println("Douyin note: ${result.title} | ${result.items.map { it.kind }}")
         assertTrue(result.items.isNotEmpty())
         assertTrue(result.items.all { it.kind == MediaKind.IMAGE && it.imageUrl != null })
+    }
+
+    @Test
+    fun kuaishouVideoExtractsBestQuality() = runBlocking {
+        val result = KuaishouService.extract(client, "https://v.kuaishou.com/JTDHkdtJ")
+        println("Kuaishou: ${result.title} | ${result.items.first().videoUrls.first()}")
+        assertEquals(MediaKind.VIDEO, result.items.first().kind)
+        assertTrue(result.items.first().videoUrls.isNotEmpty())
     }
 
     @Test

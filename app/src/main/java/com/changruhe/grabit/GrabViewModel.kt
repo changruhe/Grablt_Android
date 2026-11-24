@@ -18,6 +18,7 @@ import com.changruhe.grabit.data.LinkParser
 import com.changruhe.grabit.data.MediaItem
 import com.changruhe.grabit.data.MediaKind
 import com.changruhe.grabit.data.Platform
+import com.changruhe.grabit.data.KuaishouService
 import com.changruhe.grabit.data.WeiboService
 import com.changruhe.grabit.data.XhsService
 import kotlinx.coroutines.Job
@@ -63,6 +64,7 @@ class GrabViewModel(application: Application) : AndroidViewModel(application) {
                     Platform.XHS -> XhsService.extract(client, url)
                     Platform.DOUYIN -> DouyinService.extract(client, url)
                     Platform.WEIBO -> WeiboService.extract(client, url)
+                    Platform.KUAISHOU -> KuaishouService.extract(client, url)
                 }
                 results = listOf(result) + results
                 statusMessage = "解析成功：${result.items.size} 个素材"

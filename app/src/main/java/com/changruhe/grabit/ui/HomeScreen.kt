@@ -104,7 +104,7 @@ fun HomeScreen(vm: GrabViewModel) {
             value = vm.text,
             onValueChange = { vm.text = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("粘贴小红书 / 抖音 / 微博的分享文案或链接…") },
+            placeholder = { Text("粘贴小红书 / 抖音 / 微博 / 快手的分享文案或链接…") },
             minLines = 3,
             maxLines = 6,
             shape = RoundedCornerShape(22.dp),
@@ -191,7 +191,7 @@ private fun Header() {
         }
         Spacer(Modifier.height(6.dp))
         Text("取片", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = colorScheme.onBackground)
-        Text("小红书 · 抖音 · 微博 一键保存", style = MaterialTheme.typography.bodyMedium, color = colorScheme.onSurfaceVariant)
+        Text("小红书 · 抖音 · 微博 · 快手 一键保存", style = MaterialTheme.typography.bodyMedium, color = colorScheme.onSurfaceVariant)
     }
 }
 
@@ -211,7 +211,7 @@ private fun HintCard() {
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                "1. 在小红书、抖音或微博里点「分享 → 复制链接」\n2. 回到这里点「粘贴并识别」\n3. 视频、图片、Live Photo 会自动存入相册",
+                "1. 在小红书、抖音、微博或快手里点「分享 → 复制链接」\n2. 回到这里点「粘贴并识别」\n3. 视频、图片、Live Photo 会自动存入相册",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colorScheme.onSurfaceVariant,
             )
@@ -224,6 +224,7 @@ private fun platformColor(platform: Platform): Color = when (platform) {
     Platform.XHS -> XhsRed.copy(alpha = 0.18f)
     Platform.DOUYIN -> DouyinCyan.copy(alpha = 0.22f)
     Platform.WEIBO -> WeiboRed.copy(alpha = 0.16f)
+    Platform.KUAISHOU -> KuaishouOrange.copy(alpha = 0.18f)
 }
 
 @Composable

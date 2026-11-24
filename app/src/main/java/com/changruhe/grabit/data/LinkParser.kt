@@ -11,6 +11,10 @@ object LinkParser {
         Platform.WEIBO to Regex("""https?://[^\s"'<>]*m\.weibo\.cn/[^\s"'<>]+""", RegexOption.IGNORE_CASE),
         Platform.WEIBO to Regex("""https?://[^\s"'<>]*weibo\.com/[^\s"'<>]+""", RegexOption.IGNORE_CASE),
         Platform.WEIBO to Regex("""https?://[^\s"'<>]*weibo\.cn/[^\s"'<>]+""", RegexOption.IGNORE_CASE),
+        Platform.KUAISHOU to Regex("""https?://[^\s"'<>]*v\.kuaishou\.com/[^\s"'<>]+""", RegexOption.IGNORE_CASE),
+        Platform.KUAISHOU to Regex("""https?://[^\s"'<>]*kuaishou\.com/[^\s"'<>]+""", RegexOption.IGNORE_CASE),
+        Platform.KUAISHOU to Regex("""https?://[^\s"'<>]*chenzhongtech\.com/[^\s"'<>]+""", RegexOption.IGNORE_CASE),
+        Platform.KUAISHOU to Regex("""https?://[^\s"'<>]*ksapisrv\.com/[^\s"'<>]+""", RegexOption.IGNORE_CASE),
     )
 
     private val trailing = ".,!?】」）)\"'；;".toSet()

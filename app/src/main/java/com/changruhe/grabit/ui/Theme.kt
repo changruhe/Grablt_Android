@@ -12,6 +12,7 @@ val IOSBlue = Color(0xFF007AFF)
 val XhsRed = Color(0xFFFF2442)
 val DouyinCyan = Color(0xFF00C2C7)
 val WeiboRed = Color(0xFFE6162D)
+val KuaishouOrange = Color(0xFFFF7900)
 
 private val LightColors: ColorScheme = lightColorScheme(
     primary = IOSBlue,

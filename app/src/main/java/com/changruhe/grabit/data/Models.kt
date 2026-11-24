@@ -4,7 +4,7 @@ import java.io.File
 import java.util.UUID
 
 enum class Platform(val label: String) {
-    XHS("小红书"), DOUYIN("抖音"), WEIBO("微博");
+    XHS("小红书"), DOUYIN("抖音"), WEIBO("微博"), KUAISHOU("快手");
 }
 
 enum class MediaKind(val label: String) {
