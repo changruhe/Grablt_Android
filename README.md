@@ -2,8 +2,8 @@
 
 与 iOS 版功能一一对应的安卓实现：粘贴分享文案 → 自动提取 → 视频（最高清晰度）/ 图片 / Live Photo 存入相册。纯本机运行，无后端。
 
-- **APK**：`GrabIt-android-v1.0.0-debug.apk`（debug 签名，直接安装即可，不限 7 天）
-- 当前版本：v1.0.1（抖音改为纯 HTTP 解析，秒级、稳定）
+- **APK**：`GrabIt-android-v1.0.2-debug.apk`（debug 签名，直接安装即可，不限 7 天）
+- 当前版本：v1.0.2（修复状态栏/挖孔遮挡、Android 11+ 微博/相册跳转的包可见性；v1.0.1 抖音改为纯 HTTP 解析）
 - **系统要求**：Android 10（API 29）及以上，面向 **Android 17（API 37）** 开发
 - **技术栈**：Kotlin + Jetpack Compose + Material 3（官方按钮 / 文本框样式），OkHttp
 
@@ -13,7 +13,7 @@
 
 命令行安装：
 ```
-adb install -r GrabIt-android-v1.0.0-debug.apk
+adb install -r GrabIt-android-v1.0.2-debug.apk
 ```
 
 ## 功能对齐（与 iOS 版一致）
@@ -66,5 +66,5 @@ download_video_android/
 │                  Downloader / GallerySaver(MediaStore + MotionPhoto) / CacheManager
 ├── app/src/test/  JVM 单测
 ├── .tools/        便携工具链（已 gitignore）
-└── GrabIt-android-v1.0.0-debug.apk
+└── GrabIt-android-v1.0.2-debug.apk
 ```
