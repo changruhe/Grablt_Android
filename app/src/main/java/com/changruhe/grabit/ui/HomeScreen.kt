@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -85,6 +86,7 @@ import com.changruhe.grabit.data.Platform
 fun HomeScreen(vm: GrabViewModel) {
     val focusManager = LocalFocusManager.current
     val clipboard = LocalClipboardManager.current
+    val view = LocalView.current
     val colorScheme = MaterialTheme.colorScheme
 
     Column(
@@ -113,6 +115,7 @@ fun HomeScreen(vm: GrabViewModel) {
 
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(onClick = {
+                Haptics.light(view)
                 vm.text = ""
                 vm.clearResults()
                 vm.cache.clear()
@@ -124,6 +127,7 @@ fun HomeScreen(vm: GrabViewModel) {
             Spacer(Modifier.weight(1f))
             Button(
                 onClick = {
+                    Haptics.medium(view)
                     focusManager.clearFocus()
                     if (vm.text.isBlank()) {
                         clipboard.getText()?.text?.let { vm.text = it }
@@ -258,6 +262,7 @@ private fun RemoteImage(url: String?, modifier: Modifier) {
 private fun ResultCard(result: ExtractionResult, vm: GrabViewModel) {
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val view = LocalView.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(26.dp),
@@ -286,7 +291,10 @@ private fun ResultCard(result: ExtractionResult, vm: GrabViewModel) {
                         Text("@$it", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurfaceVariant)
                     }
                 }
-                IconButton(onClick = { vm.removeResult(result.id) }) {
+                IconButton(onClick = {
+                    Haptics.light(view)
+                    vm.removeResult(result.id)
+                }) {
                     Icon(Icons.Outlined.Delete, contentDescription = "删除", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                 }
             }
@@ -301,13 +309,19 @@ private fun ResultCard(result: ExtractionResult, vm: GrabViewModel) {
             if (result.isComplete) {
                 Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { openGallery(context) }) {
+                    OutlinedButton(onClick = {
+                    Haptics.light(view)
+                    openGallery(context)
+                }) {
                         Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("打开相册")
                     }
                     Spacer(Modifier.width(12.dp))
-                    OutlinedButton(onClick = { openWeChat(context) }) {
+                    OutlinedButton(onClick = {
+                        Haptics.light(view)
+                        openWeChat(context)
+                    }) {
                         Icon(Icons.Outlined.ChatBubble, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("打开微信")
@@ -328,6 +342,7 @@ private fun kindIcon(kind: MediaKind) = when (kind) {
 @Composable
 private fun MediaRow(index: Int, total: Int, item: MediaItem, onRetry: () -> Unit) {
     val colorScheme = MaterialTheme.colorScheme
+    val view = LocalView.current
     val label = if (total > 1) "${item.kind.label} ${index + 1}" else item.kind.label
     Column(
         Modifier
@@ -361,7 +376,10 @@ private fun MediaRow(index: Int, total: Int, item: MediaItem, onRetry: () -> Uni
                     Spacer(Modifier.width(4.dp))
                     Text("已存入相册", style = MaterialTheme.typography.labelMedium, color = Color(0xFF34C759))
                 }
-                is ItemState.Failed -> FilledTonalButton(onClick = onRetry, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)) {
+                is ItemState.Failed -> FilledTonalButton(onClick = {
+                    Haptics.light(view)
+                    onRetry()
+                }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)) {
                     Text("重试", style = MaterialTheme.typography.labelMedium)
                 }
                 else -> {}
