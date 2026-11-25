@@ -23,9 +23,9 @@ object WeiboService {
     private const val DESKTOP_UA =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-    suspend fun extract(client: OkHttpClient, url: String): ExtractionResult = withContext(Dispatchers.IO) {
+    suspend fun extract(client: OkHttpClient, url: String, loginCookies: String? = null): ExtractionResult = withContext(Dispatchers.IO) {
         fidRegex.find(url)?.groupValues?.get(1)?.let { fid ->
-            return@withContext extractVideoShow(client, url, fid)
+            return@withContext extractVideoShow(client, url, fid, loginCookies)
         }
         val bid = resolveBid(client, url)
         val cookies = visitorCookies(client)
@@ -90,8 +90,8 @@ object WeiboService {
     }
 
     /** video.weibo.com/show?fid=xxx 或 weibo.com/tv/show/xxx：走 PC 组件接口 Component_Play_Playinfo */
-    private suspend fun extractVideoShow(client: OkHttpClient, link: String, fid: String): ExtractionResult {
-        val cookies = visitorCookies(client)
+    private suspend fun extractVideoShow(client: OkHttpClient, link: String, fid: String, loginCookies: String? = null): ExtractionResult {
+        val cookies = loginCookies ?: visitorCookies(client)
         val page = java.net.URLEncoder.encode("/tv/show/$fid", "UTF-8")
         val form = FormBody.Builder()
             .add("data", """{"Component_Play_Playinfo":{"oid":"$fid"}}""")

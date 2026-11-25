@@ -2,8 +2,8 @@
 
 与 iOS 版功能一一对应的安卓实现：粘贴分享文案 → 自动提取 → 视频（最高清晰度）/ 图片 / Live Photo 存入相册。纯本机运行，无后端。支持小红书 / 抖音 / 微博 / 快手。
 
-- **APK**：`GrabIt-android-v1.0.6-debug.apk`（debug 签名，直接安装即可，不限 7 天）
-- 当前版本：v1.0.6（结果行显示实际下载分辨率，下载后解码真实文件回写；v1.0.5 小红书高清图；v1.0.4 快手；v1.0.3 微博短视频；v1.0.2 状态栏/包可见性；v1.0.1 抖音纯 HTTP）
+- **APK**：`GrabIt-android-v1.1.0-debug.apk`（debug 签名，直接安装即可，不限 7 天）
+- 当前版本：v1.1.0（新增登录功能：底部工具栏「登录/取片」，四平台品牌色登录按钮 + 注销；小红书登录后走桌面版无水印原图链路，失败自动回退；v1.0.6 实际分辨率显示；v1.0.5 小红书高清图；v1.0.4 快手；v1.0.3 微博短视频）
 - **系统要求**：Android 10（API 29）及以上，面向 **Android 17（API 37）** 开发
 - **技术栈**：Kotlin + Jetpack Compose + Material 3（官方按钮 / 文本框样式），OkHttp
 
@@ -13,7 +13,7 @@
 
 命令行安装：
 ```
-adb install -r GrabIt-android-v1.0.6-debug.apk
+adb install -r GrabIt-android-v1.1.0-debug.apk
 ```
 
 ## 功能对齐（与 iOS 版一致）
@@ -67,5 +67,5 @@ download_video_android/
 │                  Downloader / GallerySaver(MediaStore + MotionPhoto) / CacheManager
 ├── app/src/test/  JVM 单测
 ├── .tools/        便携工具链（已 gitignore）
-└── GrabIt-android-v1.0.6-debug.apk
+└── GrabIt-android-v1.1.0-debug.apk
 ```
