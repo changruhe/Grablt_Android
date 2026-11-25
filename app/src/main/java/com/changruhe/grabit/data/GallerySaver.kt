@@ -47,7 +47,7 @@ object GallerySaver {
      * Live Photo 等价实现：生成 Motion Photo（JPEG 尾部内嵌 MP4 + XMP 声明）。
      * 失败时降级为图片 + 视频分别保存，保证内容不丢。
      */
-    fun saveLivePhoto(context: Context, still: File, video: File): List<Uri> {
+    fun saveLivePhoto(context: Context, still: File, video: File, forceVideoFrame: Boolean = false): List<Uri> {
         val dir = still.parentFile ?: context.cacheDir
         var stillFile: File = still
         var videoFile: File = video
@@ -61,7 +61,7 @@ object GallerySaver {
                 if (it != video) temporaries += it
                 videoFile = it
             }
-            if (MotionPhoto.stillTooSmall(stillFile, videoFile)) {
+            if (forceVideoFrame || MotionPhoto.stillTooSmall(stillFile, videoFile)) {
                 val frame = MotionPhoto.extractFrame(videoFile, File(dir, "${UUID.randomUUID()}.jpg"))
                 if (frame != null) {
                     temporaries += frame

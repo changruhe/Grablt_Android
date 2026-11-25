@@ -8,6 +8,7 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,45 +50,48 @@ fun LoginScreen() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        if (isLoggedIn) {
-            Text("✓", fontSize = 48.sp, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(12.dp))
-            Text("小红书已登录", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            Text("下载图片时自动获取无水印原图", style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "注销",
-                fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.clickable {
-                    Haptics.light(view)
-                    LoginStore.logout(context)
-                    isLoggedIn = false
-                },
-            )
-        } else {
+        // 平台登录行：未登录显示品牌色按钮；已登录置灰 + 右侧注销（后续可在此下方追加抖音/快手）
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Button(
                 onClick = {
                     Haptics.medium(view)
                     showLogin = true
                 },
+                enabled = !isLoggedIn,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color(0xFFFF2442),
                     contentColor = Color.White,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier.weight(1f).height(52.dp),
             ) {
-                Text("登录小红书", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(if (isLoggedIn) "小红书已登录" else "登录小红书", fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "登录后下载图片时自动获取无水印原图",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (isLoggedIn) {
+                Text(
+                    "注销",
+                    fontSize = 15.sp,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.clickable {
+                        Haptics.light(view)
+                        LoginStore.logout(context)
+                        isLoggedIn = false
+                    },
+                )
+            }
         }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "登录后下载图片时自动获取无水印原图",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 
     if (showLogin) {

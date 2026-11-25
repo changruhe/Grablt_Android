@@ -23,6 +23,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import com.changruhe.grabit.ui.Haptics
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.changruhe.grabit.ui.HomeScreen
 import com.changruhe.grabit.ui.LoginScreen
@@ -48,6 +50,7 @@ private fun MainTabs(autotest: String?) {
     val tabs = listOf("登录" to Icons.Outlined.Person, "取片" to Icons.Outlined.VideoLibrary)
     var selected by remember { mutableIntStateOf(1) }
     val vm: GrabViewModel = viewModel()
+    val view = LocalView.current
 
     Scaffold(
         bottomBar = {
@@ -55,7 +58,10 @@ private fun MainTabs(autotest: String?) {
                 tabs.forEachIndexed { index, (title, icon) ->
                     NavigationBarItem(
                         selected = selected == index,
-                        onClick = { selected = index },
+                        onClick = {
+                            Haptics.light(view)
+                            selected = index
+                        },
                         icon = { Icon(icon, contentDescription = null) },
                         label = { Text(title) },
                     )

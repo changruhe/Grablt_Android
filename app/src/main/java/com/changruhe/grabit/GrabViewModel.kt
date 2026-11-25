@@ -149,7 +149,7 @@ class GrabViewModel(application: Application) : AndroidViewModel(application) {
                     updateItem(resultId, itemId) { it.copy(width = w, height = h) }
                 }
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Saving, localFile = video) }
-                GallerySaver.saveLivePhoto(context, still, video)
+                GallerySaver.saveLivePhoto(context, still, video, forceVideoFrame = item.referer?.contains("xiaohongshu") == true)
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Saved, localFile = null, liveStill = null) }
                 CacheManager.remove(still)
                 CacheManager.remove(video)
