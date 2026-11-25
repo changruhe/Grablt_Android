@@ -96,7 +96,7 @@ private fun LoginWebDialog(config: LoginPlatformConfig, onDone: () -> Unit) {
     Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize()) {
             Text(
-                "登录${config.platform.label} · 登录成功后将自动返回",
+                "登录${config.platform.label} · 建议切换短信验证码登录；登录成功自动返回",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(12.dp),
@@ -148,7 +148,7 @@ private fun createLoginWebView(context: Context, config: LoginPlatformConfig): W
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.userAgentString =
-            "Mozilla/5.0 (Linux; Android 17; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
         }
