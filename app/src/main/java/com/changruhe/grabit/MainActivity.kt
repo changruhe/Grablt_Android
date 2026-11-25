@@ -5,16 +5,27 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.changruhe.grabit.ui.HomeScreen
+import com.changruhe.grabit.ui.LoginScreen
 import com.changruhe.grabit.ui.grabItColorScheme
 
 class MainActivity : ComponentActivity() {
@@ -25,18 +36,46 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = grabItColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    val vm: GrabViewModel = viewModel()
-                    HomeScreen(vm)
-                    LaunchedEffect(Unit) {
-                        autotest?.let { raw ->
-                            val links = raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
-                            if (links.isNotEmpty()) {
-                                
-                                vm.runAutotest(links)
-                            }
-                        }
-                    }
+                    MainTabs(autotest)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainTabs(autotest: String?) {
+    val tabs = listOf("登录" to Icons.Outlined.Person, "取片" to Icons.Outlined.VideoLibrary)
+    var selected by remember { mutableIntStateOf(1) }
+    val vm: GrabViewModel = viewModel()
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                tabs.forEachIndexed { index, (title, icon) ->
+                    NavigationBarItem(
+                        selected = selected == index,
+                        onClick = { selected = index },
+                        icon = { Icon(icon, contentDescription = null) },
+                        label = { Text(title) },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        LaunchedEffect(Unit) {
+            autotest?.let { raw ->
+                val links = raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+                if (links.isNotEmpty()) {
+                    vm.runAutotest(links)
+                }
+            }
+        }
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().padding(padding)) {
+            if (selected == 1) {
+                HomeScreen(vm)
+            } else {
+                LoginScreen()
             }
         }
     }
