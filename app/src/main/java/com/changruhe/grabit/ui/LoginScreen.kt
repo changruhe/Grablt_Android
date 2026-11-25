@@ -1,16 +1,13 @@
 package com.changruhe.grabit.ui
 
 import android.annotation.SuppressLint
-import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +19,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,7 +34,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.changruhe.grabit.data.LoginStore
-import kotlinx.coroutines.delay
 
 /// 登录 Tab 页面
 @Composable
@@ -97,39 +92,31 @@ fun LoginScreen() {
     }
 }
 
-/// 登录弹窗：全屏 WebView，不遮挡二维码
+/// 登录弹窗：全屏 WebView，不遮挡二维码。登录成功 = 页面离开 /login
 @Composable
 fun LoginSheet(onDone: () -> Unit) {
     val context = LocalContext.current
+    var handled by remember { mutableStateOf(false) }
+
     Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LoginWebView(onDetected = { header ->
-            LoginStore.save(context, header)
-            onDone()
-        })
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                createLoginWebView(ctx) { header ->
+                    if (!handled) {
+                        handled = true
+                        LoginStore.save(context, header)
+                        onDone()
+                    }
+                }
+            },
+        )
     }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun LoginWebView(onDetected: (String) -> Unit) {
-    val cm = CookieManager.getInstance()
-    cm.setAcceptCookie(true)
-
-    val wv = remember { createLoginWebView(onDetected) }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            wv.stopLoading()
-            wv.destroy()
-        }
-    }
-
-    AndroidView(factory = { wv }, modifier = Modifier.fillMaxSize())
-}
-
-private fun createLoginWebView(onDetected: (String) -> Unit): WebView {
-    val cm = CookieManager.getInstance()
-    return WebView(android.app.Application()).apply {
+private fun createLoginWebView(ctx: android.content.Context, onDetected: (String) -> Unit): WebView {
+    return WebView(ctx).apply {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.userAgentString =
@@ -137,10 +124,9 @@ private fun createLoginWebView(onDetected: (String) -> Unit): WebView {
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
 
-            /// 登录成功后页面会离开 /login，此时采集 Cookie（最可靠，不会误判访客态）
             override fun onPageFinished(view: WebView, url: String) {
                 if (url.contains("xiaohongshu.com") && !url.contains("/login")) {
-                    val header = cm.getCookie("https://www.xiaohongshu.com/") ?: ""
+                    val header = CookieManager.getInstance().getCookie("https://www.xiaohongshu.com/") ?: ""
                     if (header.contains("web_session=")) {
                         onDetected(header)
                     }
