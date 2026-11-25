@@ -95,19 +95,11 @@ fun LoginScreen() {
 @Composable
 private fun LoginWebDialog(config: LoginPlatformConfig, onDone: () -> Unit) {
     Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize()) {
-            Text(
-                "登录${config.platform.label} · 建议切换短信验证码登录；登录成功自动返回",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(12.dp),
-            )
-            Box(Modifier.fillMaxSize()) {
-                LoginWebView(config = config, onDetected = { header ->
-                    LoginStore.save(config.platform, header)
-                    onDone()
-                })
-            }
+        Box(Modifier.fillMaxSize()) {
+            LoginWebView(config = config, onDetected = { header ->
+                LoginStore.save(config.platform, header)
+                onDone()
+            })
         }
     }
 }
