@@ -24,30 +24,6 @@ data class LoginPlatformConfig(
                 markers = listOf("web_session"),
                 brandColorHex = 0xFFFF2442,
             ),
-            LoginPlatformConfig(
-                platform = Platform.DOUYIN,
-                loginURL = "https://www.douyin.com/",
-                siteURL = "https://www.douyin.com/",
-                domain = "douyin.com",
-                markers = listOf("sessionid"),
-                brandColorHex = 0xFF000000,
-            ),
-            LoginPlatformConfig(
-                platform = Platform.WEIBO,
-                loginURL = "https://passport.weibo.com/sso/signin",
-                siteURL = "https://weibo.com/",
-                domain = "weibo.com",
-                markers = listOf("SCF", "WBP"),
-                brandColorHex = 0xFFE6162D,
-            ),
-            LoginPlatformConfig(
-                platform = Platform.KUAISHOU,
-                loginURL = "https://www.kuaishou.com/",
-                siteURL = "https://www.kuaishou.com/",
-                domain = "kuaishou.com",
-                markers = listOf("passToken"),
-                brandColorHex = 0xFFFE3666,
-            ),
         )
     }
 }

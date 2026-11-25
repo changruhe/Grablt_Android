@@ -54,7 +54,12 @@ object XhsService {
             client.newCall(request).execute().use { resp ->
                 val body = resp.body?.string() ?: return@withContext null
                 val finalUrl = resp.request.url.toString()
-                if (finalUrl.contains("/login") || !body.contains("noteDetailMap")) return@withContext null
+                if (finalUrl.contains("/login")) {
+                    // Cookie 已失效（访客态被误存为登录态），自动清除
+                    LoginStore.logout(Platform.XHS)
+                    return@withContext null
+                }
+                if (!body.contains("noteDetailMap")) return@withContext null
                 val json = parseState(body) ?: return@withContext null
                 val note = locateNote(json, noteId) ?: return@withContext null
                 buildResult(note, url)

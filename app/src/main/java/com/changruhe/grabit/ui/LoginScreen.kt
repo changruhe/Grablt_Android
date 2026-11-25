@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun LoginScreen() {
@@ -53,7 +54,7 @@ fun LoginScreen() {
 
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text(
-            "登录后可获取小红书无水印原图；其余平台登录可提升稳定性",
+            "登录小红书后可获取无水印原图",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -123,13 +124,22 @@ private fun LoginWebView(config: LoginPlatformConfig, onDetected: (String) -> Un
     DisposableEffect(config) {
         val scope = CoroutineScope(Dispatchers.Main)
         val job = scope.launch {
+            var lastSession: String? = null
             var detected = false
             while (!detected) {
                 delay(1500)
                 val header = runCatching { cm.getCookie(config.siteURL) }.getOrNull() ?: ""
-                if (header.isNotEmpty() && config.markers.any { marker -> header.contains("$marker=") }) {
-                    detected = true
-                    onDetected(header)
+                val session = Regex("web_session=([^;]+)").find(header)?.groupValues?.get(1)
+                if (session != null && session != lastSession) {
+                    lastSession = session
+                    // web_session 出现/变化不代表真登录（访客态也会种），请求桌面版页面验证
+                    val verified = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        verifyLogin(header)
+                    }
+                    if (verified) {
+                        detected = true
+                        onDetected(header)
+                    }
                 }
             }
         }
@@ -153,5 +163,24 @@ private fun createLoginWebView(context: Context, config: LoginPlatformConfig): W
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
         }
         loadUrl(config.loginURL)
+    }
+}
+
+/** 用当前 Cookie 请求桌面版首页：未登录会 302 到 /login */
+private fun verifyLogin(cookieHeader: String): Boolean {
+    return try {
+        val client = okhttp3.OkHttpClient.Builder()
+            .followRedirects(true)
+            .build()
+        val request = okhttp3.Request.Builder()
+            .url("https://www.xiaohongshu.com/explore")
+            .header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            .header("Cookie", cookieHeader)
+            .build()
+        client.newCall(request).execute().use { resp ->
+            !resp.request.url.toString().contains("/login")
+        }
+    } catch (_: Exception) {
+        false
     }
 }
