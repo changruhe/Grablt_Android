@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.changruhe.grabit.data.CacheManager
+import com.changruhe.grabit.data.MediaProbe
 import com.changruhe.grabit.data.DouyinService
 import com.changruhe.grabit.data.Downloader
 import com.changruhe.grabit.data.ExtractionResult
@@ -133,6 +134,9 @@ class GrabViewModel(application: Application) : AndroidViewModel(application) {
                 val still = Downloader.download(client, cache, listOf(imageURL), item.referer, MediaKind.IMAGE) {}
                 updateItem(resultId, itemId) { it.copy(liveStill = still) }
                 val video = Downloader.download(client, cache, item.videoUrls, item.referer, MediaKind.VIDEO) { p -> progress(p) }
+                MediaProbe.videoSize(video)?.let { (w, h) ->
+                    updateItem(resultId, itemId) { it.copy(width = w, height = h) }
+                }
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Saving, localFile = video) }
                 GallerySaver.saveLivePhoto(context, still, video)
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Saved, localFile = null, liveStill = null) }
@@ -142,6 +146,10 @@ class GrabViewModel(application: Application) : AndroidViewModel(application) {
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Downloading(0f)) }
                 val urls = if (item.kind == MediaKind.VIDEO) item.videoUrls else listOfNotNull(item.imageUrl)
                 val file = Downloader.download(client, cache, urls, item.referer, item.kind) { p -> progress(p) }
+                val dims = if (item.kind == MediaKind.VIDEO) MediaProbe.videoSize(file) else MediaProbe.imageSize(file)
+                dims?.let { (w, h) ->
+                    updateItem(resultId, itemId) { it.copy(width = w, height = h) }
+                }
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Saving, localFile = file) }
                 if (item.kind == MediaKind.VIDEO) GallerySaver.saveVideo(context, file) else GallerySaver.saveImage(context, file)
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Saved, localFile = null) }
