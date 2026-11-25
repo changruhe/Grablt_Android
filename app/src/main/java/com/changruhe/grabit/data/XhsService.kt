@@ -156,13 +156,17 @@ object XhsService {
 
     fun pickImageUrl(dict: JSONObject?): String? {
         if (dict == null) return null
+        // H5_PRV 是 240x320 占位图，必须优先取详情场景（1080px）与 url 字段
         val infoList = dict.objects("infoList").ifEmpty { dict.objects("info_list") }
         if (infoList.isNotEmpty()) {
-            val scenes = setOf("H5_PRV", "WB_PRV", "CRD_WM_PRV")
-            val preferred = infoList.firstOrNull { info ->
-                (info.str("imageScene") ?: info.str("image_scene"))?.let { it in scenes } == true
+            val detailScenes = listOf("H5_DTL", "WB_DFT", "WB_DTL")
+            for (scene in detailScenes) {
+                val hit = infoList.firstOrNull {
+                    (it.str("imageScene") ?: it.str("image_scene")) == scene
+                }
+                hit?.str("url")?.takeIf { it.isNotEmpty() }?.let { return it }
             }
-            ((preferred ?: infoList.last()).str("url"))?.let { return it }
+            infoList.lastOrNull()?.str("url")?.takeIf { it.isNotEmpty() }?.let { return it }
         }
         return dict.str("url") ?: dict.str("urlDefault") ?: dict.str("url_default")
     }

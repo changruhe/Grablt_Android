@@ -13,8 +13,8 @@ android {
         applicationId = "com.changruhe.grabit"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
-        versionName = "1.0.4"
+        versionCode = 5
+        versionName = "1.0.5"
     }
 
     buildTypes {
