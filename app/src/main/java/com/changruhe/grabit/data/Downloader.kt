@@ -44,6 +44,7 @@ object Downloader {
         referer: String?,
         kind: MediaKind,
         onProgress: (Float) -> Unit,
+        cookie: String? = null,
     ): File = withContext(Dispatchers.IO) {
         var lastError: Exception = GrabError("没有可用下载地址")
         for (candidate in candidates) {

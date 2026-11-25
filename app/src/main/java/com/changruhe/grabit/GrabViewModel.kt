@@ -16,6 +16,7 @@ import com.changruhe.grabit.data.GrabError
 import com.changruhe.grabit.data.GallerySaver
 import com.changruhe.grabit.data.ItemState
 import com.changruhe.grabit.data.LinkParser
+import com.changruhe.grabit.data.LoginStore
 import com.changruhe.grabit.data.MediaItem
 import com.changruhe.grabit.data.MediaKind
 import com.changruhe.grabit.data.Platform
@@ -128,12 +129,22 @@ class GrabViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch { updateItem(resultId, itemId) { it.copy(state = ItemState.Downloading(p)) } }
         }
         try {
+            val xhsCookie = if (item.referer?.contains("xiaohongshu") == true) LoginStore.cookies(context) else null
+            val ksCookie = if (item.referer?.contains("kuaishou") == true) LoginStore.cookies(context) else null
             if (item.kind == MediaKind.LIVE) {
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Downloading(0f)) }
                 val imageURL = item.imageUrl ?: throw GrabError("Live Photo 缺少图片")
-                val still = Downloader.download(client, cache, listOf(imageURL), item.referer, MediaKind.IMAGE) {}
+                val still = Downloader.download(
+                    client = client, cache = cache, candidates = listOf(imageURL),
+                    referer = item.referer, kind = MediaKind.IMAGE, cookie = xhsCookie,
+                    onProgress = {},
+                )
                 updateItem(resultId, itemId) { it.copy(liveStill = still) }
-                val video = Downloader.download(client, cache, item.videoUrls, item.referer, MediaKind.VIDEO) { p -> progress(p) }
+                val video = Downloader.download(
+                    client = client, cache = cache, candidates = item.videoUrls,
+                    referer = item.referer, kind = MediaKind.VIDEO, cookie = ksCookie,
+                    onProgress = { p -> progress(p) },
+                )
                 MediaProbe.videoSize(video)?.let { (w, h) ->
                     updateItem(resultId, itemId) { it.copy(width = w, height = h) }
                 }
@@ -145,7 +156,12 @@ class GrabViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Downloading(0f)) }
                 val urls = if (item.kind == MediaKind.VIDEO) item.videoUrls else listOfNotNull(item.imageUrl)
-                val file = Downloader.download(client, cache, urls, item.referer, item.kind) { p -> progress(p) }
+                val dlCookie = if (item.referer?.contains("xiaohongshu") == true) xhsCookie else if (item.referer?.contains("kuaishou") == true) ksCookie else null
+                val file = Downloader.download(
+                    client = client, cache = cache, candidates = urls,
+                    referer = item.referer, kind = item.kind, cookie = dlCookie,
+                    onProgress = { p -> progress(p) },
+                )
                 val dims = if (item.kind == MediaKind.VIDEO) MediaProbe.videoSize(file) else MediaProbe.imageSize(file)
                 dims?.let { (w, h) ->
                     updateItem(resultId, itemId) { it.copy(width = w, height = h) }
