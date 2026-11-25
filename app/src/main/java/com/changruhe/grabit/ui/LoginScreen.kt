@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,6 +40,7 @@ import com.changruhe.grabit.data.LoginStore
 @Composable
 fun LoginScreen() {
     val context = LocalContext.current
+    val view = LocalView.current
     var showLogin by remember { mutableStateOf(false) }
     var isLoggedIn by remember { mutableStateOf(LoginStore.cookies(context) != null) }
 
@@ -59,13 +61,17 @@ fun LoginScreen() {
                 fontSize = 15.sp,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.clickable {
+                    Haptics.light(view)
                     LoginStore.logout(context)
                     isLoggedIn = false
                 },
             )
         } else {
             Button(
-                onClick = { showLogin = true },
+                onClick = {
+                    Haptics.medium(view)
+                    showLogin = true
+                },
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color(0xFFFF2442),

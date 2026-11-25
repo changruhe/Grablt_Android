@@ -9,21 +9,49 @@ import org.json.JSONObject
 object XhsService {
     const val MOBILE_UA =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1"
+    private const val DESKTOP_UA =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     private const val REFERER = "https://www.xiaohongshu.com/"
     private val noteIdRegex = Regex("""/(?:explore|discovery/item|item)/([0-9a-f]{24})""")
 
-    suspend fun extract(client: OkHttpClient, url: String): ExtractionResult = withContext(Dispatchers.IO) {
+    suspend fun extract(client: OkHttpClient, url: String, loginCookies: String? = null): ExtractionResult = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url).header("User-Agent", MOBILE_UA).build()
-        client.newCall(request).execute().use { resp ->
-            val body = resp.body?.string() ?: throw GrabError("小红书链接打开失败")
-            val finalUrl = resp.request.url.toString()
-            if (!body.contains("__INITIAL_STATE__")) throw GrabError("小红书页面数据被拦截，换个链接试试")
-            val noteId = noteIdRegex.find(finalUrl)?.groupValues?.get(1) ?: ""
-            val json = parseState(body) ?: throw GrabError("小红书数据解析失败")
-            val note = locateNote(json, noteId) ?: throw GrabError("未能读取笔记内容（可能需要登录或链接失效）")
-            buildResult(note, url)
+        val (body, finalUrl) = client.newCall(request).execute().use { resp ->
+            (resp.body?.string() ?: throw GrabError("小红书链接打开失败")) to resp.request.url.toString()
         }
+        // 优先走桌面版页面：WB_DFT 场景是无水印全分辨率图（移动版只有带水印的 h5_1080jpg）
+        val noteId = noteIdRegex.find(finalUrl)?.groupValues?.get(1) ?: ""
+        val token = Regex("xsec_token=[^&]+").find(finalUrl)?.value
+        if (noteId.isNotEmpty() && token != null) {
+            val attempts: List<String?> = buildList { add(null); loginCookies?.let { add(it) } }
+            for (cookie in attempts) {
+                try {
+                    fetchDesktopNote(client, noteId, token, cookie)?.let { return@withContext it }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        if (!body.contains("__INITIAL_STATE__")) throw GrabError("小红书页面数据被拦截，换个链接试试")
+        val json = parseState(body) ?: throw GrabError("小红书数据解析失败")
+        val note = locateNote(json, noteId) ?: throw GrabError("未能读取笔记内容（可能需要登录或链接失效）")
+        buildResult(note, url)
     }
+
+    /** 桌面版 explore 页：noteDetailMap 内嵌 WB_DFT（无水印全分辨率）。部分笔记需登录 Cookie */
+    private suspend fun fetchDesktopNote(client: OkHttpClient, noteId: String, token: String, cookie: String?): ExtractionResult? =
+        withContext(Dispatchers.IO) {
+            val pageUrl = "https://www.xiaohongshu.com/explore/$noteId?$token&xsec_source=pc_feed"
+            val builder = Request.Builder().url(pageUrl).header("User-Agent", DESKTOP_UA)
+            if (cookie != null) builder.header("Cookie", cookie)
+            client.newCall(builder.build()).execute().use { resp ->
+                val html = resp.body?.string() ?: return@withContext null
+                val finalUrl = resp.request.url.toString()
+                if (finalUrl.contains("/login") || !html.contains("noteDetailMap")) return@withContext null
+                val json = parseState(html) ?: return@withContext null
+                val note = locateNote(json, noteId) ?: return@withContext null
+                buildResult(note, pageUrl)
+            }
+        }
 
     fun parseState(html: String): JSONObject? {
         val marker = "window.__INITIAL_STATE__="

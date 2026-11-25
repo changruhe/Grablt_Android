@@ -63,7 +63,7 @@ class GrabViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val result = when (platform) {
-                    Platform.XHS -> XhsService.extract(client, url)
+                    Platform.XHS -> XhsService.extract(client, url, LoginStore.cookies(getApplication()))
                     Platform.DOUYIN -> DouyinService.extract(client, url)
                     Platform.WEIBO -> WeiboService.extract(client, url)
                     Platform.KUAISHOU -> KuaishouService.extract(client, url)
