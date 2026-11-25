@@ -146,6 +146,8 @@ fun HomeScreen(vm: GrabViewModel) {
             }
         }
 
+        // 登录入口
+        LoginRow()
         vm.statusMessage?.let { status ->
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
