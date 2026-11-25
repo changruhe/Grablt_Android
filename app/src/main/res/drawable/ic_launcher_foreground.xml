@@ -2,10 +2,10 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- 下载箭头：竖杆 + 三角头 -->
+    <!-- 与 iOS 图标同比例：图形占可见区域约 51%（含上下留白），竖杆+三角头 -->
     <path android:fillColor="#007AFF"
-        android:pathData="M48,22 L60,22 L60,48 L73,48 L54,69 L35,48 L48,48 Z" />
+        android:pathData="M51,70.7 L57,70.7 L57,58.5 L65,58.5 L54,44.2 L43,58.5 L51,58.5 Z" />
     <!-- 底部托盘 -->
     <path android:fillColor="#007AFF"
-        android:pathData="M28,76 L80,76 A4,4 0 0 1 80,84 L28,84 A4,4 0 0 1 28,76 Z" />
+        android:pathData="M35.9,37.1 L72.1,37.1 A2.9,2.9 0 0 1 72.1,42.9 L35.9,42.9 A2.9,2.9 0 0 1 35.9,37.1 Z" />
 </vector>
