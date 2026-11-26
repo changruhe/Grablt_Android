@@ -58,14 +58,14 @@ fun SettingsScreen() {
     var isLoggedIn by remember { mutableStateOf(LoginStore.cookies(context) != null) }
     var showLogin by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .padding(top = 16.dp, bottom = 40.dp),
-    ) {
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(top = 16.dp, bottom = 40.dp),
+        ) {
         Text("设置", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(18.dp))
 
@@ -125,6 +125,18 @@ fun SettingsScreen() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp),
         )
+        }
+        // 页面底部版本号 tips
+        Text(
+            "当前版本：V${versionName(context)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(bottom = 20.dp),
+        )
     }
 
     if (showLogin) {
@@ -134,6 +146,13 @@ fun SettingsScreen() {
         })
     }
 }
+
+private fun versionName(context: android.content.Context): String =
+    try {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+    } catch (_: Exception) {
+        ""
+    }
 
 /// 登录弹窗：全屏 WebView，不遮挡二维码。登录成功 = 页面离开 /login
 @Composable
