@@ -4,7 +4,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONObject
+import okio.Buffer
+import okio.GzipSource
 
 object XhsService {
     const val MOBILE_UA =
@@ -42,9 +45,14 @@ object XhsService {
         withContext(Dispatchers.IO) {
             val pageUrl = "https://www.xiaohongshu.com/explore/$noteId?$token&xsec_source=pc_feed"
             val builder = Request.Builder().url(pageUrl).header("User-Agent", DESKTOP_UA)
+                // 风控按请求头判定：缺 Accept 或单值 gzip 的 Accept-Encoding 都会被 302 到登录页，
+                // 导致回退移动版拿到带水印图；浏览器式多值 gzip, deflate 可通过
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8")
+                .header("Accept-Language", "zh-CN,zh;q=0.9")
+                .header("Accept-Encoding", "gzip, deflate")
             if (cookie != null) builder.header("Cookie", cookie)
             client.newCall(builder.build()).execute().use { resp ->
-                val html = resp.body?.string() ?: return@withContext null
+                val html = resp.readBodyText()
                 val finalUrl = resp.request.url.toString()
                 if (finalUrl.contains("/login") || !html.contains("noteDetailMap")) return@withContext null
                 val json = parseState(html) ?: return@withContext null
@@ -52,6 +60,17 @@ object XhsService {
                 buildResult(note, pageUrl)
             }
         }
+
+    /** 手动指定 Accept-Encoding 后 OkHttp 不再透明解压，gzip 响应需自行解压 */
+    private fun Response.readBodyText(): String {
+        val raw = body ?: return ""
+        val bytes = if (header("Content-Encoding")?.equals("gzip", ignoreCase = true) == true) {
+            val out = Buffer()
+            GzipSource(raw.source()).use { out.writeAll(it) }
+            out.readByteArray()
+        } else raw.bytes()
+        return String(bytes)
+    }
 
     fun parseState(html: String): JSONObject? {
         val marker = "window.__INITIAL_STATE__="
@@ -119,8 +138,9 @@ object XhsService {
     fun buildResult(note: JSONObject, link: String): ExtractionResult {
         val title = note.str("title") ?: note.str("desc")?.take(30) ?: ""
         val author = note.optJSONObject("user")?.str("nickname") ?: note.optJSONObject("user")?.str("nickName")
-        val cover = note.optJSONObject("cover")?.str("url")
-            ?: (note.optJSONArray("imageList")?.optJSONObject(0)?.str("url"))
+        // 桌面版数据 cover.url / imageList[].url 为空，必须走 pickImageUrl（infoList）
+        val cover = pickImageUrl(note.optJSONObject("cover"))
+            ?: note.objects("imageList").firstOrNull()?.let { pickImageUrl(it) }
         val items = mutableListOf<MediaItem>()
         val type = note.str("type") ?: ""
 

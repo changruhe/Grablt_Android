@@ -8,31 +8,37 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,62 +48,80 @@ import androidx.compose.ui.window.DialogProperties
 import com.changruhe.grabit.R
 import com.changruhe.grabit.data.LoginStore
 
-/// 登录 Tab 页面
+/// 设置 Tab：登录管理分区（原生设置列表样式，后续可追加抖音/快手）
 @Composable
-fun LoginScreen() {
+fun SettingsScreen() {
     val context = LocalContext.current
     val view = LocalView.current
-    var showLogin by remember { mutableStateOf(false) }
     var isLoggedIn by remember { mutableStateOf(LoginStore.cookies(context) != null) }
+    var showLogin by remember { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(top = 16.dp, bottom = 40.dp),
     ) {
-        // 平台登录行：未登录显示品牌色按钮；已登录置灰 + 右侧注销（后续可在此下方追加抖音/快手）
-        Row(
+        Text("设置", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        Spacer(Modifier.height(18.dp))
+
+        Text(
+            "登录管理",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Button(
-                onClick = {
-                    Haptics.medium(view)
-                    showLogin = true
+            ListItem(
+                headlineContent = {
+                    Text(
+                        if (isLoggedIn) "注销" else "小红书登录",
+                        color = if (isLoggedIn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    )
                 },
-                enabled = !isLoggedIn,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFFF2442),
-                    contentColor = Color.White,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-                modifier = Modifier.weight(1f).height(52.dp),
-            ) {
-                Icon(painterResource(R.drawable.ic_xhs_logo), contentDescription = null, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (isLoggedIn) "小红书已登录" else "登录小红书", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            }
-            if (isLoggedIn) {
-                Text(
-                    "注销",
-                    fontSize = 15.sp,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.clickable {
-                        Haptics.light(view)
-                        LoginStore.logout(context)
-                        isLoggedIn = false
+                leadingContent = {
+                    Icon(
+                        painterResource(R.drawable.ic_xhs_logo),
+                        contentDescription = null,
+                        tint = XhsRed,
+                        modifier = Modifier.size(22.dp),
+                    )
+                },
+                trailingContent = {
+                    if (!isLoggedIn) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable {
+                        Haptics.medium(view)
+                        if (isLoggedIn) {
+                            LoginStore.logout(context)
+                            isLoggedIn = false
+                        } else {
+                            showLogin = true
+                        }
                     },
-                )
-            }
+            )
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "登录后下载图片时自动获取无水印原图",
+            "登录后下载图片时自动获取无水印图片",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp),
         )
     }
 

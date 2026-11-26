@@ -86,6 +86,16 @@ class ServicesTest {
     }
 
     @Test
+    fun xhsSpectrumNoteExtractsWatermarkFreeUrls() = runBlocking {
+        // spectrum 格式图文：此前桌面版请求缺 Accept 头被风控 302，回退移动版 h5_1080jpg（带水印）
+        val result = XhsService.extract(client, "https://xhslink.cn/o/GFyS5tpovR")
+        println("XHS spectrum: ${result.title} | ${result.items.map { it.imageUrl }}")
+        assertTrue(result.items.isNotEmpty())
+        assertTrue(result.items.all { it.kind == MediaKind.IMAGE && it.imageUrl != null })
+        assertTrue(result.items.all { it.imageUrl!!.contains("nd_dft") })
+    }
+
+    @Test
     fun weiboVideoShowFidExtractsHighestQuality() = runBlocking {
         val result = WeiboService.extract(client, "https://video.weibo.com/show?fid=1034:5368685578092546")
         println("Weibo show: ${result.title} | ${result.items.first().videoUrls.first()}")
