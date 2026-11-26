@@ -149,7 +149,9 @@ class GrabViewModel(application: Application) : AndroidViewModel(application) {
                     updateItem(resultId, itemId) { it.copy(width = w, height = h) }
                 }
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Saving, localFile = video) }
-                GallerySaver.saveLivePhoto(context, still, video, forceVideoFrame = item.referer?.contains("xiaohongshu") == true)
+                // 桌面版 nd_dft 图源干净且与笔记封面一致，直接用原图；只有回退到带水印 h5 图源时才用视频首帧
+                val forceVideoFrame = item.referer?.contains("xiaohongshu") == true && item.imageUrl?.contains("nd_dft") != true
+                GallerySaver.saveLivePhoto(context, still, video, forceVideoFrame = forceVideoFrame)
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Saved, localFile = null, liveStill = null) }
                 CacheManager.remove(still)
                 CacheManager.remove(video)
