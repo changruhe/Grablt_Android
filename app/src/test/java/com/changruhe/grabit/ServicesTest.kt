@@ -55,6 +55,41 @@ class ServicesTest {
     }
 
     @Test
+    fun injectLpexPatchesMoovAndChunkOffsets() {
+        fun u32(v: Int) = byteArrayOf((v shr 24).toByte(), (v shr 16).toByte(), (v shr 8).toByte(), v.toByte())
+        fun box(type: String, payload: ByteArray): ByteArray {
+            val out = u32(8 + payload.size) + type.toByteArray(Charsets.ISO_8859_1) + payload
+            return out
+        }
+        // stco payload: version/flags(0) + entryCount(1) + chunkOffset(200，指向 mdat 内)
+        val stcoPayload = u32(0) + u32(1) + u32(200)
+        val moov = box("moov", box("mvhd", ByteArray(100)) + box("trak", box("mdia", box("minf", box("stbl", box("stco", stcoPayload))))))
+        val ftyp = box("ftyp", "isom".toByteArray())
+        val free = box("free", ByteArray(0))
+        val mdat = box("mdat", ByteArray(64) { 0xAB.toByte() })
+        val mp4 = ftyp + moov + free + mdat
+
+        val out = com.changruhe.grabit.data.MotionPhoto.injectLpex(mp4, 100_000, 1080 to 1440)
+        val text = String(out, Charsets.ISO_8859_1)
+        // lpex 注入到 moov 末尾，JSON 字段正确
+        val lpexIdx = text.indexOf("lpexLivePhotoExtension{\"coverFramePts\":100000")
+        assertTrue(lpexIdx > 0)
+        assertTrue(text.indexOf("mdat") > lpexIdx)
+        // moov 尺寸 = 原尺寸 + 注入长度
+        val moovStart = ftyp.size
+        fun readU32(b: ByteArray, o: Int) = ((b[o].toInt() and 0xFF) shl 24) or ((b[o + 1].toInt() and 0xFF) shl 16) or
+            ((b[o + 2].toInt() and 0xFF) shl 8) or (b[o + 3].toInt() and 0xFF)
+        val delta = out.size - mp4.size
+        assertEquals(moov.size + delta, readU32(out, moovStart))
+        // stco 偏移已加 delta
+        val stcoIdx = text.indexOf("stco")
+        assertEquals(200 + delta, readU32(out, stcoIdx + 4 + 4 + 4))
+        // mdat 数据在新位置完整保留
+        val mdatIdx = text.indexOf("mdat")
+        assertEquals(0xAB.toByte(), out[mdatIdx + 4 + 8])
+    }
+
+    @Test
     fun linkParserHandlesShareText() {
         val xhs = LinkParser.parse("试过了，很棒 https://xhslink.cn/o/3Anu2fstGfe 来【小红书】一探究竟吧！")
         assertEquals(Platform.XHS, xhs?.second)
