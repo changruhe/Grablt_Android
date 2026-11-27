@@ -279,13 +279,14 @@ object MotionPhoto {
      * XMP 三套标记全写，跨厂商识别：
      * - GCamera v2（MotionPhotoVersion + Container）= Google/三星/OPPO 相册
      * - v1 MicroVideo（Offset 从文件尾算）= 小米系
-     * - OpCamera 专有字段 = OPPO 系（含 OPPO 版微信，缺这些不识别为 Live Photo）
+     * - OpCamera 专有字段 = OPPO 系（含 OPPO 版微信）。VideoLength 是**视频字节长度**（从文件尾定位视频），
+     *   不是时长——写错会导致 OPPO 相册按 OpCamera 路径定位视频失败、不再识别为实况
      */
-    private fun xmpFor(ptsUs: Long, durationUs: Long, mp4Length: Int): ByteArray {
+    private fun xmpFor(ptsUs: Long, mp4Length: Int): ByteArray {
         val xmp = """<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 5.4.0">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-  <rdf:Description rdf:about="" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" xmlns:OpCamera="http://ns.oplus.com/photos/1.0/camera/" xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/" GCamera:MotionPhoto="1" GCamera:MotionPhotoVersion="1" GCamera:MotionPhotoPresentationTimestampUs="$ptsUs" GCamera:MicroVideo="1" GCamera:MicroVideoOffset="$mp4Length" OpCamera:MotionPhotoPrimaryPresentationTimestampUs="$ptsUs" OpCamera:MotionPhotoOwner="oplus" OpCamera:OLivePhotoVersion="2" OpCamera:VideoLength="$durationUs">
+  <rdf:Description rdf:about="" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" xmlns:OpCamera="http://ns.oplus.com/photos/1.0/camera/" xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/" GCamera:MotionPhoto="1" GCamera:MotionPhotoVersion="1" GCamera:MotionPhotoPresentationTimestampUs="$ptsUs" GCamera:MicroVideo="1" GCamera:MicroVideoOffset="$mp4Length" OpCamera:MotionPhotoPrimaryPresentationTimestampUs="$ptsUs" OpCamera:MotionPhotoOwner="oplus" OpCamera:OLivePhotoVersion="2" OpCamera:VideoLength="$mp4Length">
    <Container:Directory>
     <rdf:Seq>
      <rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary" Item:Length="0" Item:Padding="0"/></rdf:li>
@@ -319,13 +320,10 @@ object MotionPhoto {
             val dur = videoDurationUs(mp4)
             pts = if (dur > 200_000) 100_000 else maxOf(1, dur / 2)
         }
-        val durationUs = videoDurationUs(mp4)
         // OPPO 实况核心：moov 内注入 lpex(LivePhotoExtension) 盒，OPPO 版微信等私有适配读它判定实况
         val mp4Bytes = injectLpex(mp4.readBytes(), pts, runCatching { videoSize(mp4) }.getOrDefault(0 to 0))
-        val xmpSeg = segment(xmpFor(pts, durationUs, mp4Bytes.size))
+        val xmpSeg = segment(xmpFor(pts, mp4Bytes.size))
         val isoSeg = app2Segment(ISO_21496_PAYLOAD.toByteArray())
-        // MPF 段总长恒为 2(标记)+2(长度)+4(MPF\0)+44(TIFF)=52，可一次算出主图长度
-        val mpfSeg = mpfSegment(jpegBytes.size + xmpSeg.size + isoSeg.size + 52)
         // 原始 JPEG 里跳过 SOI；若紧跟 JFIF APP0 则保持其在最前的标准顺序
         var insertAt = 2
         if (jpegBytes.size > 6 && jpegBytes[2] == 0xFF.toByte() && jpegBytes[3] == 0xE0.toByte()) {
@@ -336,7 +334,6 @@ object MotionPhoto {
             out.write(jpegBytes, 0, insertAt)
             out.write(xmpSeg)
             out.write(isoSeg)
-            out.write(mpfSeg)
             out.write(jpegBytes, insertAt, jpegBytes.size - insertAt)
             out.write(mp4Bytes)
         }
@@ -352,31 +349,6 @@ object MotionPhoto {
         out[2] = ((length shr 8) and 0xFF).toByte(); out[3] = (length and 0xFF).toByte()
         System.arraycopy(payload, 0, out, 4, payload.size)
         return out
-    }
-
-    /** 最小 MPF（多图索引）：版本 0100 + 单个 Primary 条目，TIFF 大端，MPEntry 在偏移 28 */
-    private fun mpfSegment(jpegPartLength: Int): ByteArray {
-        val tiff = ByteArray(44)
-        tiff[0] = 'M'.code.toByte(); tiff[1] = 'M'.code.toByte()
-        tiff[2] = 0; tiff[3] = 42
-        putU32(tiff, 4, 8)          // IFD 偏移
-        putU16(tiff, 8, 1)          // 1 个条目
-        putU16(tiff, 10, 0xB000)    // MPFVersion
-        putU16(tiff, 12, 7)         // UNDEFINED
-        putU32(tiff, 14, 4)
-        tiff[18] = '0'.code.toByte(); tiff[19] = '1'.code.toByte()
-        tiff[20] = '0'.code.toByte(); tiff[21] = '0'.code.toByte()
-        putU32(tiff, 22, 0)         // next IFD = 0
-        putU32(tiff, 28, 0x00000000) // MPEntry attrs
-        putU32(tiff, 32, jpegPartLength)
-        putU32(tiff, 36, 0)         // primary dataOffset = 0
-        // 40..44 dependent images = 0
-        val payload = "MPF\u0000".toByteArray(Charsets.ISO_8859_1) + tiff
-        return app2Segment(payload)
-    }
-
-    private fun putU16(b: ByteArray, off: Int, v: Int) {
-        b[off] = ((v shr 8) and 0xFF).toByte(); b[off + 1] = (v and 0xFF).toByte()
     }
 
     private fun putU32(b: ByteArray, off: Int, v: Int) {
