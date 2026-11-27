@@ -241,15 +241,29 @@ object MotionPhoto {
         }
     }
 
+    private fun videoDurationUs(mp4: File): Long {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(mp4.path)
+            (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000
+        } catch (_: Throwable) {
+            0
+        } finally {
+            runCatching { r.release() }
+        }
+    }
+
     /**
-     * XMP 结构与原生相机 Motion Photo 完全一致（v2，无 v1 MicroVideo 字段）：
-     * 缺 MotionPhotoVersion / Primary Length 非规范写 0 会导致微信不识别为 Live Photo
+     * XMP 三套标记全写，跨厂商识别：
+     * - GCamera v2（MotionPhotoVersion + Container）= Google/三星/OPPO 相册
+     * - v1 MicroVideo（Offset 从文件尾算）= 小米系
+     * - OpCamera 专有字段 = OPPO 系（含 OPPO 版微信，缺这些不识别为 Live Photo）
      */
-    private fun xmpFor(presentationTimestampUs: Long, mp4Length: Int): ByteArray {
+    private fun xmpFor(ptsUs: Long, durationUs: Long, mp4Length: Int): ByteArray {
         val xmp = """<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 5.4.0">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-  <rdf:Description rdf:about="" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/" GCamera:MotionPhoto="1" GCamera:MotionPhotoVersion="1" GCamera:MotionPhotoPresentationTimestampUs="$presentationTimestampUs">
+  <rdf:Description rdf:about="" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" xmlns:OpCamera="http://ns.oplus.com/photos/1.0/camera/" xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/" GCamera:MotionPhoto="1" GCamera:MotionPhotoVersion="1" GCamera:MotionPhotoPresentationTimestampUs="$ptsUs" GCamera:MicroVideo="1" GCamera:MicroVideoOffset="$mp4Length" OpCamera:MotionPhotoPrimaryPresentationTimestampUs="$ptsUs" OpCamera:MotionPhotoOwner="oplus" OpCamera:OLivePhotoVersion="2" OpCamera:VideoLength="$durationUs">
    <Container:Directory>
     <rdf:Seq>
      <rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary" Item:Length="0" Item:Padding="0"/></rdf:li>
@@ -279,7 +293,7 @@ object MotionPhoto {
         require(jpegBytes.size > 4 && jpegBytes[0] == 0xFF.toByte() && jpegBytes[1] == 0xD8.toByte()) { "不是有效的 JPEG" }
         val mp4Bytes = mp4.readBytes()
         // Primary Length 规范写 0，XMP 尺寸与 JPEG 长度无关，一次成型
-        val seg = segment(xmpFor(firstPresentationTimestampUs(mp4), mp4Bytes.size))
+        val seg = segment(xmpFor(firstPresentationTimestampUs(mp4), videoDurationUs(mp4), mp4Bytes.size))
         output.outputStream().use { out ->
             out.write(jpegBytes, 0, 2)
             out.write(seg)

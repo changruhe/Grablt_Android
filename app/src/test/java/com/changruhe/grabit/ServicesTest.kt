@@ -10,7 +10,6 @@ import com.changruhe.grabit.data.XhsService
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.TimeUnit
@@ -23,8 +22,8 @@ class ServicesTest {
 
     @Test
     fun motionPhotoXmpMatchesNativeStructure() {
-        // 微信按 GCamera MotionPhoto v2 识别：必须有 MotionPhotoVersion、Primary Length=0，
-        // 且不能残留 v1 MicroVideo 字段（此前微信不识别为 Live Photo 的根因）
+        // 微信各厂商判定标记必须齐全：GCamera v2（MotionPhotoVersion/Primary Length=0）、
+        // 小米系 MicroVideoOffset、OPPO 系 OpCamera 专有字段
         val jpeg = java.io.File.createTempFile("still", ".jpg")
         jpeg.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x00, 0x00, 0xFF.toByte(), 0xD9.toByte()))
         val mp4 = java.io.File.createTempFile("video", ".mp4")
@@ -38,9 +37,13 @@ class ServicesTest {
         assertTrue(text.contains("GCamera:MotionPhoto=\"1\""))
         assertTrue(text.contains("GCamera:MotionPhotoVersion=\"1\""))
         assertTrue(text.contains("GCamera:MotionPhotoPresentationTimestampUs="))
+        assertTrue(text.contains("GCamera:MicroVideo=\"1\""))
+        assertTrue(text.contains("GCamera:MicroVideoOffset=\"1234\""))
+        assertTrue(text.contains("OpCamera:MotionPhotoOwner=\"oplus\""))
+        assertTrue(text.contains("OpCamera:OLivePhotoVersion=\"2\""))
+        assertTrue(text.contains("OpCamera:VideoLength="))
         assertTrue(text.contains("Item:Semantic=\"Primary\" Item:Length=\"0\" Item:Padding=\"0\""))
         assertTrue(text.contains("Item:Mime=\"video/mp4\" Item:Semantic=\"MotionPhoto\" Item:Length=\"1234\""))
-        assertFalse(text.contains("MicroVideo"))
         // 尾部视频字节原样保留
         for (i in 0 until 1234) {
             org.junit.Assert.assertEquals((i % 256).toByte(), data[data.size - 1234 + i])
