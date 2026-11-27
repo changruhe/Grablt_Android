@@ -10,6 +10,7 @@ import com.changruhe.grabit.data.XhsService
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.TimeUnit
@@ -22,72 +23,45 @@ class ServicesTest {
 
     @Test
     fun motionPhotoXmpMatchesNativeStructure() {
-        // 微信各厂商判定标记必须齐全：GCamera v2（MotionPhotoVersion/Primary Length=0）、
-        // 小米系 MicroVideoOffset、OPPO 系 OpCamera 专有字段；
-        // OPPO 扫描器另要求 EXIF APP1 + MPF + lpex 三者齐全（缺一 o_is_live_photo=0）
+        // 结构按小红书 App 官方下载件逐字节克隆（真机实证 OPPO 相册/微信全通）：
+        // 极简 EXIF(UserComment=oplus_*) + XMP(owner=xhs 无 MicroVideo 无 xpacket) + MPF 单 Primary 条目，无 ISO21496
         val jpeg = java.io.File.createTempFile("still", ".jpg")
-        jpeg.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x00, 0x00, 0xFF.toByte(), 0xD9.toByte()))
+        // SOI + 标准 JFIF APP0 + EOI（真实静图结构）
+        val jfifApp0 = byteArrayOf(0xFF.toByte(), 0xE0.toByte(), 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00,
+            0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00)
+        jpeg.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + jfifApp0 +
+            byteArrayOf(0xFF.toByte(), 0xD9.toByte()))
         val mp4 = java.io.File.createTempFile("video", ".mp4")
         mp4.writeBytes(ByteArray(1234) { it.toByte() })
         val out = java.io.File.createTempFile("motion", ".jpg")
         com.changruhe.grabit.data.MotionPhoto.build(jpeg, mp4, out)
         val data = out.readBytes()
-        // 输出 = SOI(2) + XMP APP1 + ISO + JPEG 其余部分 + 完整 MP4
+        // 输出 = SOI(2) + EXIF APP1 + XMP APP1 + JFIF APP0 + MPF + JPEG 其余部分 + 完整 MP4
         assertTrue(data.size > mp4.length() + jpeg.length())
         val text = String(data, Charsets.ISO_8859_1)
-        // 不嵌任何 EXIF（避免时间地点张冠李戴）
-        assertTrue(!text.contains("Exif\u0000\u0000"))
+        // 段序与小红书下载件一致：EXIF → XMP → APP0 → MPF
+        val exifIdx = text.indexOf("Exif\u0000\u0000")
+        val xmpIdx = text.indexOf("x:xmpmeta")
+        val app0Idx = text.indexOf("JFIF")
+        val mpfIdx = text.indexOf("MPF\u0000")
+        assertTrue(exifIdx in 0 until xmpIdx)
+        assertTrue(xmpIdx < app0Idx)
+        assertTrue(app0Idx < mpfIdx)
+        assertTrue(text.contains("oplus_8388608"))
         assertTrue(text.contains("GCamera:MotionPhoto=\"1\""))
         assertTrue(text.contains("GCamera:MotionPhotoVersion=\"1\""))
-        assertTrue(text.contains("GCamera:MotionPhotoPresentationTimestampUs="))
-        assertTrue(text.contains("GCamera:MicroVideo=\"1\""))
-        assertTrue(text.contains("GCamera:MicroVideoOffset=\"1234\""))
-        assertTrue(text.contains("OpCamera:MotionPhotoOwner=\"oplus\""))
+        assertTrue(text.contains("GCamera:MotionPhotoPresentationTimestampUs=\"0\""))
+        assertTrue(text.contains("OpCamera:MotionPhotoOwner=\"xhs\""))
         assertTrue(text.contains("OpCamera:OLivePhotoVersion=\"2\""))
         assertTrue(text.contains("OpCamera:VideoLength=\"1234\""))
-        assertTrue(text.contains("Item:Semantic=\"Primary\" Item:Length=\"0\" Item:Padding=\"0\""))
+        assertTrue(text.contains("Item:Mime=\"image/jpeg\" Item:Semantic=\"Primary\"/>"))
         assertTrue(text.contains("Item:Mime=\"video/mp4\" Item:Semantic=\"MotionPhoto\" Item:Length=\"1234\""))
-        // ISO21496 标记段（OPPO 原生同款）
-        assertTrue(text.contains("urn:iso:std:iso:ts:21496:-1"))
+        assertFalse(text.contains("MicroVideo"))
+        assertFalse(text.contains("urn:iso:std:iso:ts:21496:-1"))
         // 尾部视频字节原样保留
         for (i in 0 until 1234) {
             org.junit.Assert.assertEquals((i % 256).toByte(), data[data.size - 1234 + i])
         }
-    }
-
-    @Test
-    fun injectLpexPatchesMoovAndChunkOffsets() {
-        fun u32(v: Int) = byteArrayOf((v shr 24).toByte(), (v shr 16).toByte(), (v shr 8).toByte(), v.toByte())
-        fun box(type: String, payload: ByteArray): ByteArray {
-            val out = u32(8 + payload.size) + type.toByteArray(Charsets.ISO_8859_1) + payload
-            return out
-        }
-        // stco payload: version/flags(0) + entryCount(1) + chunkOffset(200，指向 mdat 内)
-        val stcoPayload = u32(0) + u32(1) + u32(200)
-        val moov = box("moov", box("mvhd", ByteArray(100)) + box("trak", box("mdia", box("minf", box("stbl", box("stco", stcoPayload))))))
-        val ftyp = box("ftyp", "isom".toByteArray())
-        val free = box("free", ByteArray(0))
-        val mdat = box("mdat", ByteArray(64) { 0xAB.toByte() })
-        val mp4 = ftyp + moov + free + mdat
-
-        val out = com.changruhe.grabit.data.MotionPhoto.injectLpex(mp4, 100_000, 1080 to 1440)
-        val text = String(out, Charsets.ISO_8859_1)
-        // lpex 注入到 moov 末尾，JSON 字段正确
-        val lpexIdx = text.indexOf("lpexLivePhotoExtension{\"coverFramePts\":100000")
-        assertTrue(lpexIdx > 0)
-        assertTrue(text.indexOf("mdat") > lpexIdx)
-        // moov 尺寸 = 原尺寸 + 注入长度
-        val moovStart = ftyp.size
-        fun readU32(b: ByteArray, o: Int) = ((b[o].toInt() and 0xFF) shl 24) or ((b[o + 1].toInt() and 0xFF) shl 16) or
-            ((b[o + 2].toInt() and 0xFF) shl 8) or (b[o + 3].toInt() and 0xFF)
-        val delta = out.size - mp4.size
-        assertEquals(moov.size + delta, readU32(out, moovStart))
-        // stco 偏移已加 delta
-        val stcoIdx = text.indexOf("stco")
-        assertEquals(200 + delta, readU32(out, stcoIdx + 4 + 4 + 4))
-        // mdat 数据在新位置完整保留
-        val mdatIdx = text.indexOf("mdat")
-        assertEquals(0xAB.toByte(), out[mdatIdx + 4 + 8])
     }
 
     @Test
