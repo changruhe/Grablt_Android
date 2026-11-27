@@ -298,14 +298,68 @@ object MotionPhoto {
             val dur = videoDurationUs(mp4)
             pts = if (dur > 200_000) 100_000 else maxOf(1, dur / 2)
         }
-        // Primary Length 规范写 0，XMP 尺寸与 JPEG 长度无关，一次成型
-        val seg = segment(xmpFor(pts, videoDurationUs(mp4), mp4Bytes.size))
+        val xmpSeg = segment(xmpFor(pts, videoDurationUs(mp4), mp4Bytes.size))
+        val isoSeg = app2Segment(ISO_21496_PAYLOAD.toByteArray())
+        // OPPO 原生文件带 MPF（多图索引）与 ISO21496 标记段，部分厂商扫描器按这两个段判定动态照片；
+        // MPF 段总长恒为 2(标记)+2(长度)+4(MPF\0)+44(TIFF)=52，可一次算出主图长度
+        val mpfSeg = mpfSegment(jpegBytes.size + xmpSeg.size + isoSeg.size + 52)
+        // 原始 JPEG 里跳过 SOI；若紧跟 JFIF APP0 则保持其在最前的标准顺序
+        var insertAt = 2
+        if (jpegBytes.size > 6 && jpegBytes[2] == 0xFF.toByte() && jpegBytes[3] == 0xE0.toByte()) {
+            val app0Len = ((jpegBytes[4].toInt() and 0xFF) shl 8) or (jpegBytes[5].toInt() and 0xFF)
+            insertAt = 4 + app0Len
+        }
         output.outputStream().use { out ->
-            out.write(jpegBytes, 0, 2)
-            out.write(seg)
-            out.write(jpegBytes, 2, jpegBytes.size - 2)
+            out.write(jpegBytes, 0, insertAt)
+            out.write(xmpSeg)
+            out.write(isoSeg)
+            out.write(mpfSeg)
+            out.write(jpegBytes, insertAt, jpegBytes.size - insertAt)
             out.write(mp4Bytes)
         }
         return output
+    }
+
+    private const val ISO_21496_PAYLOAD = "urn:iso:std:iso:ts:21496:-1\u0000\u0000\u0000\u0000\u0000"
+
+    private fun app2Segment(payload: ByteArray): ByteArray {
+        val length = 2 + payload.size
+        val out = ByteArray(2 + length)
+        out[0] = 0xFF.toByte(); out[1] = 0xE2.toByte()
+        out[2] = ((length shr 8) and 0xFF).toByte(); out[3] = (length and 0xFF).toByte()
+        System.arraycopy(payload, 0, out, 4, payload.size)
+        return out
+    }
+
+    /** 最小 MPF（多图索引）：版本 0100 + 单个 Primary 条目，TIFF 大端，MPEntry 在偏移 28 */
+    private fun mpfSegment(jpegPartLength: Int): ByteArray {
+        val tiff = ByteArray(44)
+        tiff[0] = 'M'.code.toByte(); tiff[1] = 'M'.code.toByte()
+        tiff[2] = 0; tiff[3] = 42
+        putU32(tiff, 4, 8)          // IFD 偏移
+        putU16(tiff, 8, 1)          // 1 个条目
+        putU16(tiff, 10, 0xB000)    // MPFVersion
+        putU16(tiff, 12, 7)         // UNDEFINED
+        putU32(tiff, 14, 4)
+        tiff[18] = '0'.code.toByte(); tiff[19] = '1'.code.toByte()
+        tiff[20] = '0'.code.toByte(); tiff[21] = '0'.code.toByte()
+        putU32(tiff, 22, 0)         // next IFD = 0
+        putU32(tiff, 28, 0x00000000) // MPEntry attrs
+        putU32(tiff, 32, jpegPartLength)
+        putU32(tiff, 36, 0)         // primary dataOffset = 0
+        // 40..44 dependent images = 0
+        val payload = "MPF\u0000".toByteArray(Charsets.ISO_8859_1) + tiff
+        return app2Segment(payload)
+    }
+
+    private fun putU16(b: ByteArray, off: Int, v: Int) {
+        b[off] = ((v shr 8) and 0xFF).toByte(); b[off + 1] = (v and 0xFF).toByte()
+    }
+
+    private fun putU32(b: ByteArray, off: Int, v: Int) {
+        b[off] = ((v shr 24) and 0xFF).toByte()
+        b[off + 1] = ((v shr 16) and 0xFF).toByte()
+        b[off + 2] = ((v shr 8) and 0xFF).toByte()
+        b[off + 3] = (v and 0xFF).toByte()
     }
 }

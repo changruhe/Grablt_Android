@@ -44,6 +44,10 @@ class ServicesTest {
         assertTrue(text.contains("OpCamera:VideoLength="))
         assertTrue(text.contains("Item:Semantic=\"Primary\" Item:Length=\"0\" Item:Padding=\"0\""))
         assertTrue(text.contains("Item:Mime=\"video/mp4\" Item:Semantic=\"MotionPhoto\" Item:Length=\"1234\""))
+        // OPPO 原生文件同款的 MPF + ISO21496 标记段
+        assertTrue(text.contains("urn:iso:std:iso:ts:21496:-1"))
+        assertTrue(text.contains("MPF\u0000"))
+        assertTrue(text.contains("0100"))
         // 尾部视频字节原样保留
         for (i in 0 until 1234) {
             org.junit.Assert.assertEquals((i % 256).toByte(), data[data.size - 1234 + i])
