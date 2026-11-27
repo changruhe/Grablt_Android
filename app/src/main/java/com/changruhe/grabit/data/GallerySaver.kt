@@ -218,14 +218,41 @@ object MotionPhoto {
         }
     }
 
-    private fun xmpFor(jpegLength: Int, mp4Length: Int): ByteArray {
+    /** 视频首帧 PTS（微信/原生相册都校验 MotionPhotoPresentationTimestampUs 为真实值） */
+    private fun firstPresentationTimestampUs(mp4: File): Long {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(mp4.path)
+            for (i in 0 until extractor.trackCount) {
+                val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("video/")) {
+                    extractor.selectTrack(i)
+                    val buffer = ByteBuffer.allocate(1024 * 1024)
+                    val info = MediaCodec.BufferInfo()
+                    if (extractor.readSampleData(buffer, 0) >= 0) return extractor.sampleTime
+                    return 0
+                }
+            }
+            0
+        } catch (_: Throwable) {
+            0
+        } finally {
+            runCatching { extractor.release() }
+        }
+    }
+
+    /**
+     * XMP 结构与原生相机 Motion Photo 完全一致（v2，无 v1 MicroVideo 字段）：
+     * 缺 MotionPhotoVersion / Primary Length 非规范写 0 会导致微信不识别为 Live Photo
+     */
+    private fun xmpFor(presentationTimestampUs: Long, mp4Length: Int): ByteArray {
         val xmp = """<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 5.4.0">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-  <rdf:Description rdf:about="" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/" GCamera:MotionPhoto="1" GCamera:MotionPhotoPresentationTimestampUs="0" GCamera:MicroVideo="1" GCamera:MicroVideoOffset="$mp4Length">
+  <rdf:Description rdf:about="" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/" GCamera:MotionPhoto="1" GCamera:MotionPhotoVersion="1" GCamera:MotionPhotoPresentationTimestampUs="$presentationTimestampUs">
    <Container:Directory>
     <rdf:Seq>
-     <rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary" Item:Length="$jpegLength"/></rdf:li>
+     <rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary" Item:Length="0" Item:Padding="0"/></rdf:li>
      <rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="video/mp4" Item:Semantic="MotionPhoto" Item:Length="$mp4Length"/></rdf:li>
     </rdf:Seq>
    </Container:Directory>
@@ -251,15 +278,8 @@ object MotionPhoto {
         val jpegBytes = jpeg.readBytes()
         require(jpegBytes.size > 4 && jpegBytes[0] == 0xFF.toByte() && jpegBytes[1] == 0xD8.toByte()) { "不是有效的 JPEG" }
         val mp4Bytes = mp4.readBytes()
-        var jpegLength = jpegBytes.size
-        var xmp = xmpFor(jpegLength, mp4Bytes.size)
-        repeat(3) {
-            val total = jpegBytes.size + segment(xmp).size
-            if (total == jpegLength) return@repeat
-            jpegLength = total
-            xmp = xmpFor(jpegLength, mp4Bytes.size)
-        }
-        val seg = segment(xmp)
+        // Primary Length 规范写 0，XMP 尺寸与 JPEG 长度无关，一次成型
+        val seg = segment(xmpFor(firstPresentationTimestampUs(mp4), mp4Bytes.size))
         output.outputStream().use { out ->
             out.write(jpegBytes, 0, 2)
             out.write(seg)

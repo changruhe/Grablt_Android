@@ -10,6 +10,7 @@ import com.changruhe.grabit.data.XhsService
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.TimeUnit
@@ -19,6 +20,32 @@ class ServicesTest {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
+
+    @Test
+    fun motionPhotoXmpMatchesNativeStructure() {
+        // 微信按 GCamera MotionPhoto v2 识别：必须有 MotionPhotoVersion、Primary Length=0，
+        // 且不能残留 v1 MicroVideo 字段（此前微信不识别为 Live Photo 的根因）
+        val jpeg = java.io.File.createTempFile("still", ".jpg")
+        jpeg.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x00, 0x00, 0xFF.toByte(), 0xD9.toByte()))
+        val mp4 = java.io.File.createTempFile("video", ".mp4")
+        mp4.writeBytes(ByteArray(1234) { it.toByte() })
+        val out = java.io.File.createTempFile("motion", ".jpg")
+        com.changruhe.grabit.data.MotionPhoto.build(jpeg, mp4, out)
+        val data = out.readBytes()
+        // 输出 = SOI(2) + XMP APP1 段 + JPEG 其余部分 + 完整 MP4
+        assertTrue(data.size > mp4.length() + jpeg.length())
+        val text = String(data, Charsets.ISO_8859_1)
+        assertTrue(text.contains("GCamera:MotionPhoto=\"1\""))
+        assertTrue(text.contains("GCamera:MotionPhotoVersion=\"1\""))
+        assertTrue(text.contains("GCamera:MotionPhotoPresentationTimestampUs="))
+        assertTrue(text.contains("Item:Semantic=\"Primary\" Item:Length=\"0\" Item:Padding=\"0\""))
+        assertTrue(text.contains("Item:Mime=\"video/mp4\" Item:Semantic=\"MotionPhoto\" Item:Length=\"1234\""))
+        assertFalse(text.contains("MicroVideo"))
+        // 尾部视频字节原样保留
+        for (i in 0 until 1234) {
+            org.junit.Assert.assertEquals((i % 256).toByte(), data[data.size - 1234 + i])
+        }
+    }
 
     @Test
     fun linkParserHandlesShareText() {
