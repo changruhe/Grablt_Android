@@ -292,8 +292,14 @@ object MotionPhoto {
         val jpegBytes = jpeg.readBytes()
         require(jpegBytes.size > 4 && jpegBytes[0] == 0xFF.toByte() && jpegBytes[1] == 0xD8.toByte()) { "不是有效的 JPEG" }
         val mp4Bytes = mp4.readBytes()
+        // 小米 SDK 明确警告 PTS 传 0 不能保证相册正常播放；视频流从 0 起时取 0.1s（与实况封面帧一致）
+        var pts = firstPresentationTimestampUs(mp4)
+        if (pts <= 0) {
+            val dur = videoDurationUs(mp4)
+            pts = if (dur > 200_000) 100_000 else maxOf(1, dur / 2)
+        }
         // Primary Length 规范写 0，XMP 尺寸与 JPEG 长度无关，一次成型
-        val seg = segment(xmpFor(firstPresentationTimestampUs(mp4), videoDurationUs(mp4), mp4Bytes.size))
+        val seg = segment(xmpFor(pts, videoDurationUs(mp4), mp4Bytes.size))
         output.outputStream().use { out ->
             out.write(jpegBytes, 0, 2)
             out.write(seg)
