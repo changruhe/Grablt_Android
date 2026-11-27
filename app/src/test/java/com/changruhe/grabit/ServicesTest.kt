@@ -30,15 +30,13 @@ class ServicesTest {
         val mp4 = java.io.File.createTempFile("video", ".mp4")
         mp4.writeBytes(ByteArray(1234) { it.toByte() })
         val out = java.io.File.createTempFile("motion", ".jpg")
-        val exifApp1 = byteArrayOf(0xFF.toByte(), 0xE1.toByte(), 0x00, 0x20) +
-            "Exif\u0000\u0000MM\u0000*\u0000\u0000\u0000\u0008".toByteArray(Charsets.ISO_8859_1) + ByteArray(24) { 0x11 }
-        com.changruhe.grabit.data.MotionPhoto.build(exifApp1, jpeg, mp4, out)
+        com.changruhe.grabit.data.MotionPhoto.build(jpeg, mp4, out)
         val data = out.readBytes()
-        // 输出 = SOI(2) + EXIF APP1 + XMP APP1 + ISO + MPF + JPEG 其余部分 + 完整 MP4
-        assertTrue(data.size > mp4.length() + jpeg.length() + exifApp1.size)
+        // 输出 = SOI(2) + XMP APP1 + ISO + JPEG 其余部分 + 完整 MP4
+        assertTrue(data.size > mp4.length() + jpeg.length())
         val text = String(data, Charsets.ISO_8859_1)
-        // EXIF 段在 SOI 之后、XMP 之前（探针 F 验证过的段序）
-        assertTrue(text.indexOf("Exif") in 0..(text.indexOf("x:xmpmeta")))
+        // 不嵌任何 EXIF（避免时间地点张冠李戴）
+        assertTrue(!text.contains("Exif\u0000\u0000"))
         assertTrue(text.contains("GCamera:MotionPhoto=\"1\""))
         assertTrue(text.contains("GCamera:MotionPhotoVersion=\"1\""))
         assertTrue(text.contains("GCamera:MotionPhotoPresentationTimestampUs="))
@@ -49,10 +47,8 @@ class ServicesTest {
         assertTrue(text.contains("OpCamera:VideoLength=\"1234\""))
         assertTrue(text.contains("Item:Semantic=\"Primary\" Item:Length=\"0\" Item:Padding=\"0\""))
         assertTrue(text.contains("Item:Mime=\"video/mp4\" Item:Semantic=\"MotionPhoto\" Item:Length=\"1234\""))
-        // ISO21496 标记段 + MPF 段（OPPO 原生同款）
+        // ISO21496 标记段（OPPO 原生同款）
         assertTrue(text.contains("urn:iso:std:iso:ts:21496:-1"))
-        assertTrue(text.contains("MPF\u0000"))
-        assertTrue(text.contains("0100"))
         // 尾部视频字节原样保留
         for (i in 0 until 1234) {
             org.junit.Assert.assertEquals((i % 256).toByte(), data[data.size - 1234 + i])

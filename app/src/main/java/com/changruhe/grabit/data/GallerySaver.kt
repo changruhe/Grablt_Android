@@ -74,7 +74,7 @@ object GallerySaver {
                     stillFile = frame
                 }
             }
-            val motionFile = MotionPhoto.build(context, stillFile, videoFile, File(dir, "${UUID.randomUUID()}.jpg"))
+            val motionFile = MotionPhoto.build(stillFile, videoFile, File(dir, "${UUID.randomUUID()}.jpg"))
             temporaries += motionFile
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "${UUID.randomUUID()}.jpg")
@@ -311,18 +311,13 @@ object MotionPhoto {
         return out
     }
 
-    /** 从资源读取实证可用的原生 EXIF 段后合成 */
-    fun build(context: Context, jpeg: File, mp4: File, output: File): File {
-        val exifApp1 = context.resources.openRawResource(com.changruhe.grabit.R.raw.motion_photo_exif).use { it.readBytes() }
-        return build(exifApp1, jpeg, mp4, output)
-    }
-
     /**
-     * exifApp1: 探针实证 OPPO 扫描器判定实况要求 EXIF APP1 + MPF + lpex 三者齐全（缺一 o_is_live_photo=0），
-     * 传入 res/raw/motion_photo_exif.bin（原生相机 EXIF 段，实测可用）。JVM 测试可传自定义字节。
-     * 输出段序与探针 F（已验证 o_is_live_photo=1）一致：SOI + EXIF + APP0 + XMP + ISO21496 + MPF + 其余 + MP4
+     * XMP 三套标记 + ISO21496 + lpex + 静音音轨。不嵌 EXIF：
+     * OPPO 媒体库的 o_is_live_photo 标记只授给 OPPO 相机真实拍摄的文件（校验 MakerNote 拍摄参数，
+     * 中性化值也过不了），第三方合成文件拿不到该标记，OPPO 版微信因此不提供实况开关（生态限制）。
+     * 嵌入他人 EXIF 会导致时间地点等元数据张冠李戴，已否决。
      */
-    fun build(exifApp1: ByteArray, jpeg: File, mp4: File, output: File): File {
+    fun build(jpeg: File, mp4: File, output: File): File {
         val jpegBytes = jpeg.readBytes()
         require(jpegBytes.size > 4 && jpegBytes[0] == 0xFF.toByte() && jpegBytes[1] == 0xD8.toByte()) { "不是有效的 JPEG" }
         // 小米 SDK 明确警告 PTS 传 0 不能保证相册正常播放；视频流从 0 起时取 0.1s（与实况封面帧一致）
@@ -335,7 +330,6 @@ object MotionPhoto {
         val mp4Bytes = injectLpex(mp4.readBytes(), pts, runCatching { videoSize(mp4) }.getOrDefault(0 to 0))
         val xmpSeg = segment(xmpFor(pts, mp4Bytes.size))
         val isoSeg = app2Segment(ISO_21496_PAYLOAD.toByteArray())
-        val mpfSeg = app2Segment(mpfTiff(jpegBytes.size + exifApp1.size + xmpSeg.size + isoSeg.size + mpfTiffSize()))
         // 原始 JPEG 里跳过 SOI；若紧跟 JFIF APP0 则保持其在最前的标准顺序
         var insertAt = 2
         if (jpegBytes.size > 6 && jpegBytes[2] == 0xFF.toByte() && jpegBytes[3] == 0xE0.toByte()) {
@@ -343,12 +337,9 @@ object MotionPhoto {
             insertAt = 4 + app0Len
         }
         output.outputStream().use { out ->
-            out.write(jpegBytes, 0, 2)
-            out.write(exifApp1)
-            out.write(jpegBytes, 2, insertAt - 2)
+            out.write(jpegBytes, 0, insertAt)
             out.write(xmpSeg)
             out.write(isoSeg)
-            out.write(mpfSeg)
             out.write(jpegBytes, insertAt, jpegBytes.size - insertAt)
             out.write(mp4Bytes)
         }
