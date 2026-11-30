@@ -27,10 +27,28 @@ object DouyinService {
     @Volatile
     private var ttwidCookie: String? = null
 
+    private const val IPHONE_UA =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    private const val WINDOWS_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+
     suspend fun extract(client: OkHttpClient, url: String): ExtractionResult = withContext(Dispatchers.IO) {
         // 访客身份先行：无 ttwid 时短链易被风控跳到验证页导致解析不到作品 ID
         val cookie = ensureTtwid(client)
         val id = resolveId(client, url, cookie)
+        // ① APP feed 接口：图集实况（images[].video）数据最全，SSR 分享页不含实况
+        for (host in listOf("https://api5-normal-c-hl.amemv.com", "https://aweme.snssdk.com")) {
+            for (aid in listOf("6383", "1128")) {
+                val data = fetchJson(client, "$host/aweme/v1/feed/?aweme_id=$id&aid=$aid", IPHONE_UA)
+                findAwemeItem(data, id)?.let { return@withContext buildResult(it, url) }
+            }
+        }
+        // ② web detail 接口
+        fetchJson(
+            client, "https://www.douyin.com/aweme/v1/web/aweme/detail/?aweme_id=$id&aid=6383", WINDOWS_UA,
+            mapOf("Origin" to "https://open.douyin.com", "Referer" to "https://open.douyin.com/"),
+        )?.optJSONObject("aweme_detail")?.let { return@withContext buildResult(it, url) }
+        // ③ SSR 分享页兜底
         var item: JSONObject? = null
         for (path in listOf("share/video", "share/note")) {
             val html = fetchSharePage(client, "https://www.iesdouyin.com/$path/$id/", cookie)
@@ -39,6 +57,30 @@ object DouyinService {
         }
         val found = item ?: throw GrabError("抖音数据解析失败，请重试或换链接")
         buildResult(found, url)
+    }
+
+    private fun fetchJson(client: OkHttpClient, url: String, ua: String, extra: Map<String, String> = emptyMap()): JSONObject? =
+        try {
+            val builder = Request.Builder().url(url)
+                .header("User-Agent", ua)
+                .header("Accept", "application/json, text/plain, */*")
+                .header("Accept-Language", "zh-CN,zh;q=0.9")
+            extra.forEach { (k, v) -> builder.header(k, v) }
+            client.newCall(builder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                JSONObject(resp.body?.string() ?: return null)
+            }
+        } catch (_: Exception) {
+            null
+        }
+
+    private fun findAwemeItem(data: JSONObject?, id: String): JSONObject? {
+        val list = data?.optJSONArray("aweme_list") ?: return null
+        for (i in 0 until list.length()) {
+            val item = list.optJSONObject(i) ?: continue
+            if (item.str("aweme_id") == id) return item
+        }
+        return null
     }
 
     suspend fun resolveId(client: OkHttpClient, url: String, cookie: String? = null): String = withContext(Dispatchers.IO) {
