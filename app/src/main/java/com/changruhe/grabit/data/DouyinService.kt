@@ -130,6 +130,41 @@ object DouyinService {
         return score
     }
 
+    /**
+     * 图集实况视频地址（区别于顶层 item.video 的背景音乐）：
+     * 来源 image.video / image.video_play_addr / image.video_download_addr，
+     * 每源取 play_addr/play_addr_h264/play_addr_lowbr/download_addr 的直链或 uri（uri 走 iesdouyin play 接口），过滤 mp3
+     */
+    private fun liveVideoUrls(img: JSONObject): List<String> {
+        val video = img.optJSONObject("video")
+            ?: img.optJSONObject("video_play_addr")?.let { JSONObject().put("play_addr", it) }
+            ?: img.optJSONObject("video_download_addr")?.let { JSONObject().put("download_addr", it) }
+            ?: return emptyList()
+        val out = mutableListOf<String>()
+        for (key in listOf("play_addr", "play_addr_h264", "play_addr_lowbr", "download_addr")) {
+            val addr = video.optJSONObject(key) ?: continue
+            addr.strings("url_list").forEach { u ->
+                if (u.isNotEmpty() && !u.lowercase().contains(".mp3")) out += u.replace("playwm", "play")
+            }
+            if (out.isEmpty()) {
+                val uri = addr.str("uri")
+                if (!uri.isNullOrEmpty() && !uri.startsWith("http") && !uri.lowercase().contains("mp3")) {
+                    out += douyinPlayUrl(uri)
+                }
+            }
+        }
+        if (out.isEmpty()) {
+            val vid = video.str("vid")
+            if (!vid.isNullOrEmpty() && !vid.lowercase().contains("mp3")) {
+                out += if (vid.startsWith("http")) vid else douyinPlayUrl(vid)
+            }
+        }
+        return out.distinct()
+    }
+
+    private fun douyinPlayUrl(videoId: String) =
+        "https://www.iesdouyin.com/aweme/v1/play/?video_id=$videoId&ratio=1080p&line=0&is_play_url=1&watermark=0&source=PackSourceEnum_PUBLISH"
+
     fun buildResult(detail: JSONObject, link: String): ExtractionResult {
         val desc = detail.str("desc") ?: ""
         val author = detail.optJSONObject("author")?.str("nickname") ?: detail.optJSONObject("author")?.str("nick_name")
@@ -145,16 +180,7 @@ object DouyinService {
                 urls.firstOrNull { it.contains("heic") || it.contains("jpeg") || it.contains("jpg") }
                     ?.let { preferred -> urls = listOf(preferred) + urls.filter { it != preferred } }
                 val imageURL = urls.firstOrNull() ?: continue
-                // 图集实况：单图自带 video（区别于顶层 item.video 的背景音乐）
-                val imgVideo = img.optJSONObject("video")
-                val imgPlayAddr = imgVideo?.optJSONObject("play_addr") ?: imgVideo?.optJSONObject("play_addr_h264")
-                var liveVideo = (imgPlayAddr?.strings("url_list") ?: emptyList())
-                    .map { it.replace("playwm", "play") }.filter { it.isNotEmpty() }
-                // 仅带 uri 时走 play 接口
-                val videoUri = imgVideo?.str("uri") ?: imgPlayAddr?.str("uri")
-                if (liveVideo.isEmpty() && !videoUri.isNullOrEmpty() && !videoUri.startsWith("http")) {
-                    liveVideo = listOf("1080p", "720p").map { "https://aweme.snssdk.com/aweme/v1/play/?line=0&ratio=$it&video_id=$videoUri" }
-                }
+                val liveVideo = liveVideoUrls(img)
                 items += MediaItem(
                     kind = if (liveVideo.isNotEmpty()) MediaKind.LIVE else MediaKind.IMAGE,
                     previewUrl = imageURL,
