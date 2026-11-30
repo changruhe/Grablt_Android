@@ -28,8 +28,9 @@ object DouyinService {
     private var ttwidCookie: String? = null
 
     suspend fun extract(client: OkHttpClient, url: String): ExtractionResult = withContext(Dispatchers.IO) {
-        val id = resolveId(client, url)
+        // 访客身份先行：无 ttwid 时短链易被风控跳到验证页导致解析不到作品 ID
         val cookie = ensureTtwid(client)
+        val id = resolveId(client, url, cookie)
         var item: JSONObject? = null
         for (path in listOf("share/video", "share/note")) {
             val html = fetchSharePage(client, "https://www.iesdouyin.com/$path/$id/", cookie)
@@ -40,16 +41,29 @@ object DouyinService {
         buildResult(found, url)
     }
 
-    suspend fun resolveId(client: OkHttpClient, url: String): String = withContext(Dispatchers.IO) {
+    suspend fun resolveId(client: OkHttpClient, url: String, cookie: String? = null): String = withContext(Dispatchers.IO) {
         for (p in idPatterns) {
             p.find(url)?.groupValues?.get(1)?.let { return@withContext it }
         }
-        val request = Request.Builder().url(url).header("User-Agent", ANDROID_MOBILE_UA).build()
-        client.newCall(request).execute().use { resp ->
+        val builder = Request.Builder().url(url)
+            .header("User-Agent", ANDROID_MOBILE_UA)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Accept-Language", "zh-CN,zh;q=0.9")
+        if (cookie != null) builder.header("Cookie", cookie)
+        client.newCall(builder.build()).execute().use { resp ->
             val finalUrl = resp.request.url.toString()
             for (p in idPatterns) {
                 p.find(finalUrl)?.groupValues?.get(1)?.let { return@withContext it }
             }
+            // 兜底：最终 URL 里任意 19 位作品号（路径/查询参数格式变化时）
+            Regex("""[?&/]([0-9]{19})(?=[/?&#]|$)""").find(finalUrl)?.groupValues?.get(1)
+                ?.let { return@withContext it }
+            // 再兜底：页面 JS 里的作品 id
+            val body = resp.body?.string() ?: ""
+            Regex("""\"aweme_id\"\s*:\s*\"([0-9]{15,25})\"""").find(body)?.groupValues?.get(1)
+                ?.let { return@withContext it }
+            Regex("""[?&](?:modal_id|item_id|item_ids)=([0-9]{15,25})""").find(body)?.groupValues?.get(1)
+                ?.let { return@withContext it }
         }
         throw GrabError("无法从链接中解析抖音作品 ID")
     }
@@ -130,10 +144,14 @@ object DouyinService {
                 urls.firstOrNull { it.contains("heic") || it.contains("jpeg") || it.contains("jpg") }
                     ?.let { preferred -> urls = listOf(preferred) + urls.filter { it != preferred } }
                 val imageURL = urls.firstOrNull() ?: continue
+                // 图集实况：单图自带 video（区别于顶层 item.video 的背景音乐）
+                val liveVideo = img.optJSONObject("video")?.optJSONObject("play_addr")?.strings("url_list")
+                    ?.map { it.replace("playwm", "play") }?.filter { it.isNotEmpty() } ?: emptyList()
                 items += MediaItem(
-                    kind = MediaKind.IMAGE,
+                    kind = if (liveVideo.isNotEmpty()) MediaKind.LIVE else MediaKind.IMAGE,
                     previewUrl = imageURL,
                     imageUrl = imageURL,
+                    videoUrls = liveVideo,
                     width = img.intOr("width").takeIf { it > 0 },
                     height = img.intOr("height").takeIf { it > 0 },
                     referer = REFERER,
