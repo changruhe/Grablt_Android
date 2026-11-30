@@ -139,14 +139,22 @@ object DouyinService {
 
         if (images.isNotEmpty()) {
             // 图集：SSR 不含实况视频信息，按图片保存（注意 item.video 是背景音乐，不可当视频）
+            android.util.Log.i("GrabItAutotest", "DY-IMG-KEYS ${images.firstOrNull()?.keys()?.asSequence()?.toList()}")
             for (img in images) {
                 var urls = img.strings("url_list")
                 urls.firstOrNull { it.contains("heic") || it.contains("jpeg") || it.contains("jpg") }
                     ?.let { preferred -> urls = listOf(preferred) + urls.filter { it != preferred } }
                 val imageURL = urls.firstOrNull() ?: continue
                 // 图集实况：单图自带 video（区别于顶层 item.video 的背景音乐）
-                val liveVideo = img.optJSONObject("video")?.optJSONObject("play_addr")?.strings("url_list")
-                    ?.map { it.replace("playwm", "play") }?.filter { it.isNotEmpty() } ?: emptyList()
+                val imgVideo = img.optJSONObject("video")
+                val imgPlayAddr = imgVideo?.optJSONObject("play_addr") ?: imgVideo?.optJSONObject("play_addr_h264")
+                var liveVideo = (imgPlayAddr?.strings("url_list") ?: emptyList())
+                    .map { it.replace("playwm", "play") }.filter { it.isNotEmpty() }
+                // 仅带 uri 时走 play 接口
+                val videoUri = imgVideo?.str("uri") ?: imgPlayAddr?.str("uri")
+                if (liveVideo.isEmpty() && !videoUri.isNullOrEmpty() && !videoUri.startsWith("http")) {
+                    liveVideo = listOf("1080p", "720p").map { "https://aweme.snssdk.com/aweme/v1/play/?line=0&ratio=$it&video_id=$videoUri" }
+                }
                 items += MediaItem(
                     kind = if (liveVideo.isNotEmpty()) MediaKind.LIVE else MediaKind.IMAGE,
                     previewUrl = imageURL,
