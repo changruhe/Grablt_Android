@@ -477,6 +477,17 @@ object MotionPhoto {
 
     private const val ISO_21496_PAYLOAD = "urn:iso:std:iso:ts:21496:-1\u0000\u0000\u0000\u0000\u0000"
 
+    private fun indexOfBytes(data: ByteArray, needle: ByteArray, from: Int, to: Int): Int {
+        var i = from
+        while (i + needle.size <= to) {
+            var ok = true
+            for (k in needle.indices) if (data[i + k] != needle[k]) { ok = false; break }
+            if (ok) return i
+            i++
+        }
+        return -1
+    }
+
     private fun app2Segment(payload: ByteArray): ByteArray {
         val length = 2 + payload.size
         val out = ByteArray(2 + length)
