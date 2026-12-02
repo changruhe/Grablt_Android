@@ -34,6 +34,7 @@ data class MediaItem(
     val state: ItemState = ItemState.Waiting,
     val localFile: File? = null,
     val liveStill: File? = null,
+    val hdr: Boolean = false,
 )
 
 data class ExtractionResult(

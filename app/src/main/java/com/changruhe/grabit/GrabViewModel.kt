@@ -151,7 +151,7 @@ class GrabViewModel(application: Application) : AndroidViewModel(application) {
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Saving, localFile = video) }
                 // 桌面版 nd_dft 图源干净且与笔记封面一致，直接用原图；只有回退到带水印 h5 图源时才用视频首帧
                 val forceVideoFrame = item.referer?.contains("xiaohongshu") == true && item.imageUrl?.contains("nd_dft") != true
-                GallerySaver.saveLivePhoto(context, still, video, forceVideoFrame = forceVideoFrame)
+                GallerySaver.saveLivePhoto(context, still, video, forceVideoFrame = forceVideoFrame, hdr = item.hdr)
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Saved, localFile = null, liveStill = null) }
                 CacheManager.remove(still)
                 CacheManager.remove(video)
@@ -169,7 +169,7 @@ class GrabViewModel(application: Application) : AndroidViewModel(application) {
                     updateItem(resultId, itemId) { it.copy(width = w, height = h) }
                 }
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Saving, localFile = file) }
-                if (item.kind == MediaKind.VIDEO) GallerySaver.saveVideo(context, file) else GallerySaver.saveImage(context, file)
+                if (item.kind == MediaKind.VIDEO) GallerySaver.saveVideo(context, file) else GallerySaver.saveImage(context, file, hdr = item.hdr)
                 updateItem(resultId, itemId) { it.copy(state = ItemState.Saved, localFile = null) }
                 CacheManager.remove(file)
             }

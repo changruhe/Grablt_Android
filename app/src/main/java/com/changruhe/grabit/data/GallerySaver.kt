@@ -12,6 +12,7 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
 import android.provider.MediaStore
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.UUID
@@ -31,8 +32,15 @@ object GallerySaver {
         return insertAndCopy(context, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values, file)
     }
 
-    fun saveImage(context: Context, file: File): Uri {
-        val jpeg = MotionPhoto.ensureJpeg(file, File(file.parentFile, "${UUID.randomUUID()}.jpg"))
+    fun saveImage(context: Context, file: File, hdr: Boolean = false): Uri {
+        val jpeg = if (hdr) {
+            // HDR 笔记：转 UltraHDR（增益图 JPEG），相册原生 HDR 显示
+            val out = File(file.parentFile, "${UUID.randomUUID()}.jpg")
+            out.writeBytes(PseudoHdr.convertFile(file))
+            out
+        } else {
+            MotionPhoto.ensureJpeg(file, File(file.parentFile, "${UUID.randomUUID()}.jpg"))
+        }
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "${UUID.randomUUID()}.jpg")
             put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
@@ -48,7 +56,13 @@ object GallerySaver {
      * Live Photo 等价实现：生成 Motion Photo（JPEG 尾部内嵌 MP4 + XMP 声明）。
      * 失败时降级为图片 + 视频分别保存，保证内容不丢。
      */
-    fun saveLivePhoto(context: Context, still: File, video: File, forceVideoFrame: Boolean = false): List<Uri> {
+    fun saveLivePhoto(
+        context: Context,
+        still: File,
+        video: File,
+        forceVideoFrame: Boolean = false,
+        hdr: Boolean = false,
+    ): List<Uri> {
         val dir = still.parentFile ?: context.cacheDir
         var stillFile: File = still
         var videoFile: File = video
@@ -74,7 +88,14 @@ object GallerySaver {
                     stillFile = frame
                 }
             }
-            val motionFile = MotionPhoto.build(stillFile, videoFile, File(dir, "${UUID.randomUUID()}.jpg"))
+            val motionFile = if (hdr) {
+                // HDR 实况：静图转 UltraHDR（含增益图），合成时带上增益图 JPEG
+                val ultra = File(dir, "${UUID.randomUUID()}.uhdr.jpg")
+                ultra.writeBytes(PseudoHdr.convertFile(stillFile))
+                MotionPhoto.buildUltraHdrMotion(ultra, videoFile, File(dir, "${UUID.randomUUID()}.jpg"))
+            } else {
+                MotionPhoto.build(stillFile, videoFile, File(dir, "${UUID.randomUUID()}.jpg"))
+            }
             temporaries += motionFile
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "${UUID.randomUUID()}.jpg")
@@ -345,6 +366,89 @@ object MotionPhoto {
         }
         return output
     }
+
+    /**
+     * HDR 实况合成：静图已是 UltraHDR（含增益图），在其 XMP 上合并实况标记
+     * （GCamera MotionPhoto 系列属性 + Container MotionPhoto 条目），视频追加在增益图之后。
+     * 布局与 OPPO 原生 HDR 实况一致：主图 / 增益图 / 实况视频。
+     */
+    fun buildUltraHdrMotion(ultraHdrStill: File, video: File, output: File): File {
+        val ultra = ultraHdrStill.readBytes()
+        val videoBytes = video.readBytes()
+        val vlen = videoBytes.size
+
+        // 定位 XMP 段（第一个 APP1，紧跟 SOI/APP0 之后；PseudoHdr 布局固定：SOI+APP0+XMP）
+        var xmpStart = -1
+        var xmpEnd = -1
+        var off = 2
+        while (off + 4 <= ultra.size) {
+            if (ultra[off] != 0xFF.toByte()) break
+            val m = ultra[off + 1].toInt() and 0xFF
+            if (m == 0xD9 || m == 0xDA) break
+            val size = ((ultra[off + 2].toInt() and 0xFF) shl 8) or (ultra[off + 3].toInt() and 0xFF)
+            if (m == 0xE1) {
+                val payload = ultra.sliceArray(off + 4 until off + 2 + size)
+                if (String(payload, 0, 28, Charsets.ISO_8859_1) == "http://ns.adobe.com/xap/1.0/\u0000".dropLast(1) + "\u0000") {
+                    xmpStart = off
+                    xmpEnd = off + 2 + size
+                }
+                break
+            }
+            off += 2 + size
+        }
+        require(xmpStart >= 0) { "UltraHDR 静图缺少 XMP" }
+
+        val attrs = (" GCamera:MotionPhoto=\"1\" GCamera:MotionPhotoVersion=\"1\" " +
+            "GCamera:MotionPhotoPresentationTimestampUs=\"0\" " +
+            "OpCamera:MotionPhotoPrimaryPresentationTimestampUs=\"0\" " +
+            "OpCamera:MotionPhotoOwner=\"xhs\" OpCamera:OLivePhotoVersion=\"2\" " +
+            "OpCamera:VideoLength=\"$vlen\"").toByteArray(Charsets.ISO_8859_1)
+        val li = ("<rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Mime=\"video/mp4\" " +
+            "Item:Semantic=\"MotionPhoto\" Item:Length=\"$vlen\"/></rdf:li>").toByteArray(Charsets.ISO_8859_1)
+
+        // XMP 内两处插入：rdf:Description 属性区 + Container GainMap 条目之后
+        val descAnchor = "hdrgm:BaseRenditionIsHDR=\"False\"".toByteArray(Charsets.ISO_8859_1)
+        var descPos = indexOf(ultra, descAnchor, xmpStart, xmpEnd)
+        require(descPos > 0) { "XMP 缺少 hdrgm 描述" }
+        descPos += descAnchor.size
+        // rdf:Description 的 '>' 在属性区之后
+        var gt = descPos
+        while (ultra[gt] != '>'.code.toByte()) gt++
+        val attrsInsertAbs = gt + 1
+
+        val gmAnchor = "Item:Semantic=\"GainMap\"".toByteArray(Charsets.ISO_8859_1)
+        var gmEnd = indexOf(ultra, gmAnchor, xmpStart, xmpEnd)
+        require(gmEnd > 0) { "XMP 缺少 GainMap 条目" }
+        gmEnd += gmAnchor.size
+        val liEndRaw = indexOf(ultra, "</rdf:li>".toByteArray(), gmEnd, xmpEnd)
+        require(liEndRaw > 0) { "XMP 缺少 rdf:li 结束" }
+        val liEnd = liEndRaw + "</rdf:li>".length
+
+        // 先插后面的（li），再插前面的（attrs），偏移互不影响
+        val out = ByteArrayOutputStream(ultra.size + attrs.size + li.size + vlen)
+        out.write(ultra, 0, liEnd)
+        out.write(li, 0, li.size)
+        out.write(ultra, liEnd, attrsInsertAbs - liEnd)
+        out.write(attrs, 0, attrs.size)
+        out.write(ultra, attrsInsertAbs, ultra.size - attrsInsertAbs)
+        out.write(videoBytes, 0, videoBytes.size)
+
+        output.outputStream().use { it.write(out.toByteArray()) }
+        return output
+    }
+
+    private fun indexOf(data: ByteArray, needle: ByteArray, from: Int, to: Int): Int {
+        var i = from
+        while (i + needle.size <= to) {
+            var ok = true
+            for (k in needle.indices) if (data[i + k] != needle[k]) { ok = false; break }
+            if (ok) return i
+            i++
+        }
+        return -1
+    }
+
+    private fun indexOfFrom(data: ByteArray, needle: ByteArray, from: Int, to: Int): Int = indexOf(data, needle, from, to)
 
     private fun mpfTiffSize() = 4 + 44
 

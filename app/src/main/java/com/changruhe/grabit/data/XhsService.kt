@@ -143,6 +143,12 @@ object XhsService {
             ?: note.objects("imageList").firstOrNull()?.let { pickImageUrl(it) }
         val items = mutableListOf<MediaItem>()
         val type = note.str("type") ?: ""
+        // HDR 判定：fileId/URL 含 uhdr 路径，或桌面版样式后缀含 wgth（增益图真 HDR 图文）
+        val isHdrNote = note.objects("imageList").any { img ->
+            val blob = (img.str("fileId") ?: "") + "\n" +
+                img.objects("infoList").joinToString("\n") { it.str("url") ?: "" } + "\n" + (img.str("url") ?: "")
+            blob.contains("uhdr") || blob.contains("wgth")
+        }
 
         if (type == "video") {
             val video = note.optJSONObject("video")
@@ -188,6 +194,7 @@ object XhsService {
                     width = img.intOr("width").takeIf { it > 0 },
                     height = img.intOr("height").takeIf { it > 0 },
                     referer = REFERER,
+                    hdr = isHdrNote,
                 )
             }
         }
