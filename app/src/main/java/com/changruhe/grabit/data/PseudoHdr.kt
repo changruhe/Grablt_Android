@@ -17,7 +17,7 @@ import kotlin.math.pow
  * 仅用于明确为 HDR 的笔记（uhdr 路径 / wgth 样式），SDR 笔记不做处理。
  */
 object PseudoHdr {
-    const val STRENGTH = 4.0
+    const val STRENGTH = 2.5
     private const val OFFSET = 1.0 / 64.0
 
     private fun srgbToLinear(c: Double): Double =
@@ -37,7 +37,7 @@ object PseudoHdr {
         bmp.getPixels(px, 0, w, 0, 0, w, h)
         val (maxRec, gmPix, gw, gh) = gainmapPixels(px, w, h)
         val primary = primaryJpeg(px, w, h)
-        val gainmap = assembleGainmap(gainmapJpeg(gmPix, gw, gh), maxRec)
+        val gainmap = assembleGainmap(GrayJpegEncoder.encode(gmPix, gw, gh, 88), maxRec)
         return assemble(primary, gainmap, maxRec)
     }
 
@@ -78,20 +78,6 @@ object PseudoHdr {
         return out.toByteArray()
     }
 
-    private fun gainmapJpeg(gm: ByteArray, gw: Int, gh: Int): ByteArray {
-        val bmp = Bitmap.createBitmap(gw, gh, Bitmap.Config.ARGB_8888)
-        for (y in 0 until gh) {
-            for (x in 0 until gw) {
-                val v = gm[y * gw + x].toInt() and 0xFF
-                bmp.setPixel(x, y, (0xFF shl 24) or (v shl 16) or (v shl 8) or v)
-            }
-        }
-        val out = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.JPEG, 88, out)
-        bmp.recycle()
-        return out.toByteArray()
-    }
-
     /** 组装（与 python v2 样片逐字节一致）：head = SOI+APP0+XMP+ISO+mid；MPF 紧贴 SOS；增益图追加 */
     fun assemble(primary: ByteArray, gainmap: ByteArray, maxRec: Double): ByteArray {
         val maxRecTxt = "%.6f".format(maxRec)
@@ -127,7 +113,7 @@ object PseudoHdr {
             "<rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Semantic=\"GainMap\" Item:Mime=\"image/jpeg\" Item:Length=\"${gainmap.size}\"/></rdf:li>" +
             "</rdf:Seq></Container:Directory></rdf:Description></rdf:RDF></x:xmpmeta>")
         val xmpSeg = app1Segment(xmp.toByteArray(Charsets.ISO_8859_1))
-        val isoSeg = app2Segment(("urn:iso:std:iso:ts:21496:-1\u0000" + "\u0000\u0000\u0000\u0000\u0000").toByteArray(Charsets.ISO_8859_1))
+        val isoSeg = app2Segment(("urn:iso:std:iso:ts:21496:-1" + "\u0000\u0000\u0000\u0000\u0000").toByteArray(Charsets.ISO_8859_1))
 
         val head = ByteArray(0) + primary.copyOfRange(0, 2) + app0 + xmpSeg + isoSeg + mid
         val mpfPos = head.size + 8

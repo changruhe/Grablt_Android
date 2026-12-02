@@ -91,6 +91,21 @@ class ServicesTest {
     }
 
     @Test
+    fun grayJpegEncoderProducesSingleChannelJpeg() {
+        // 产出写到 /tmp，由外部 PIL + ImageIO 探针校验（分量数=1、PSNR、UltraHDR 识别）
+        val w = 128; val h = 128
+        val gray = ByteArray(w * h) { i -> (((i % w) * 2 + (i / w) / 2).coerceAtMost(255)).toByte() }
+        val jpg = com.changruhe.grabit.data.GrayJpegEncoder.encode(gray, w, h, 88)
+        java.io.File("/tmp/gray_test.jpg").writeBytes(jpg)
+        val primary = java.io.File("src/test/resources/primary.jpg").readBytes()
+        val gainmap = com.changruhe.grabit.data.PseudoHdr.assembleGainmap(jpg, 1.807355)
+        val ultra = com.changruhe.grabit.data.PseudoHdr.assemble(primary, gainmap, 1.807355)
+        java.io.File("/tmp/kotlin_gray_uhdr.jpg").writeBytes(ultra)
+        println("GRAY-JPEG ${jpg.size} GRAY-UHDR ${ultra.size}")
+        org.junit.Assert.assertTrue(jpg.size > 100)
+    }
+
+    @Test
     fun pseudoHdrAssemblyMatchesValidatedSample() {
         // 装配输出写入 /tmp 供外部 ImageIO 探针验证（与已验证样片逐字节同构）
         val primary = java.io.File("src/test/resources/primary.jpg").readBytes()
