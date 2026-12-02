@@ -3,8 +3,8 @@
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
     <!-- 与 iOS 图标一致：下载箭头朝下 + 底部托盘，图形占可见区域约 51% -->
-    <path android:fillColor="#007AFF"
+    <path android:fillColor="#3E93F7"
         android:pathData="M51,37.2 L57,37.2 L57,49.5 L65,49.5 L54,63.8 L43,49.5 L51,49.5 Z" />
-    <path android:fillColor="#007AFF"
+    <path android:fillColor="#3E93F7"
         android:pathData="M35.9,65.2 L72.1,65.2 A2.9,2.9 0 0 1 72.1,70.9 L35.9,70.9 A2.9,2.9 0 0 1 35.9,65.2 Z" />
 </vector>
