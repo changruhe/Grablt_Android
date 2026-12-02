@@ -17,7 +17,7 @@ import kotlin.math.pow
  * 仅用于明确为 HDR 的笔记（uhdr 路径 / wgth 样式），SDR 笔记不做处理。
  */
 object PseudoHdr {
-    const val STRENGTH = 4.0
+    const val STRENGTH = 3.8
     private const val OFFSET = 1.0 / 64.0
 
     private fun srgbToLinear(c: Double): Double =
@@ -110,11 +110,12 @@ object PseudoHdr {
         val tail = primary.copyOfRange(sos, primary.size) // SOS..EOI
 
         // 主图 XMP：仅 Version + Container（参数在增益图自己的 XMP 里）
+        // hdrgm 命名空间 URI 必须带结尾斜杠：安卓 Skia 按 URI+属性名匹配，少斜杠整张图被当普通 SDR（苹果 ImageIO 宽松不报错）
         val xmp = ("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"Adobe XMP Core 5.1.2\">" +
             "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
             "<rdf:Description xmlns:Container=\"http://ns.google.com/photos/1.0/container/\" " +
             "xmlns:Item=\"http://ns.google.com/photos/1.0/container/item/\" " +
-            "xmlns:hdrgm=\"http://ns.adobe.com/hdr-gain-map/1.0\" hdrgm:Version=\"1.0\">" +
+            "xmlns:hdrgm=\"http://ns.adobe.com/hdr-gain-map/1.0/\" hdrgm:Version=\"1.0\">" +
             "<Container:Directory><rdf:Seq>" +
             "<rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Semantic=\"Primary\" Item:Mime=\"image/jpeg\"/></rdf:li>" +
             "<rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Semantic=\"GainMap\" Item:Mime=\"image/jpeg\" Item:Length=\"${gainmap.size}\"/></rdf:li>" +
@@ -158,10 +159,10 @@ object PseudoHdr {
 
     /** 增益图元数据装配：SOI + XMP(参数) + ISO(二进制包) + 去掉 SOI 的灰度 JPEG */
     fun assembleGainmap(gmJpeg: ByteArray, maxRec: Double): ByteArray {
-        val maxRecTxt = "%.6f".format(maxRec)
+        val maxRecTxt = String.format(java.util.Locale.ROOT, "%.6f", maxRec)
         val xmp = ("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"Adobe XMP Core 5.1.2\">" +
             "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
-            "<rdf:Description rdf:about=\"\" xmlns:hdrgm=\"http://ns.adobe.com/hdr-gain-map/1.0\" " +
+            "<rdf:Description rdf:about=\"\" xmlns:hdrgm=\"http://ns.adobe.com/hdr-gain-map/1.0/\" " +
             "hdrgm:Version=\"1.0\" hdrgm:GainMapMin=\"0\" hdrgm:GainMapMax=\"$maxRecTxt\" hdrgm:Gamma=\"1\" " +
             "hdrgm:OffsetSDR=\"0.015625\" hdrgm:OffsetHDR=\"0.015625\" " +
             "hdrgm:HDRCapacityMin=\"0\" hdrgm:HDRCapacityMax=\"$maxRecTxt\" " +

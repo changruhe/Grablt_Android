@@ -131,6 +131,10 @@ class ServicesTest {
         val gainmap = com.changruhe.grabit.data.PseudoHdr.assembleGainmap(gm, 2.304062)
         val ultra = com.changruhe.grabit.data.PseudoHdr.assemble(primary, gainmap, 2.304062)
         java.io.File("/tmp/kotlin_uhdr.jpg").writeBytes(ultra)
+        // hdrgm 命名空间 URI 必须带结尾斜杠：安卓框架按 URI 匹配，少斜杠相册当普通 SDR（真机 hasGainmap=false 复现过）
+        val text = ultra.toString(Charsets.ISO_8859_1)
+        org.junit.Assert.assertEquals(2, Regex("hdr-gain-map/1\\.0/\"").findAll(text).count())
+        org.junit.Assert.assertFalse(text.contains("hdr-gain-map/1.0\""))
         // 实况合并
         val still = java.io.File("/tmp/kotlin_still.jpg").apply { writeBytes(ultra) }
         val video = java.io.File("/tmp/kotlin_video.mp4").apply { writeBytes(ByteArray(4321) { it.toByte() }) }
