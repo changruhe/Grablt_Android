@@ -91,6 +91,24 @@ class ServicesTest {
     }
 
     @Test
+    fun gainmapPixelsTwoPassNotSaturated() {
+        // 合成 64x64 渐变（含高光）：两遍归一化后饱和像素应极少（此前单遍 bug 导致 68% 饱和）
+        val w = 64; val h = 64
+        val px = IntArray(w * h) { i ->
+            val x = i % w; val y = i / w
+            val v = ((x * 255) / (w - 1)).coerceIn(0, 255)
+            val c = if (y > h / 2) 255 else v   // 上半渐变、下半高光
+            (0xFF shl 24) or (c shl 16) or (c shl 8) or c
+        }
+        val q = com.changruhe.grabit.data.PseudoHdr.gainmapPixels(px, w, h)
+        val saturated = q.pix.count { (it.toInt() and 0xFF) == 255 }
+        val pct = saturated * 100.0 / q.pix.size
+        println("GAINMAP maxRec=${q.maxRec} gw=${q.gw} gh=${q.gh} 饱和=${"%.1f".format(pct)}%")
+        org.junit.Assert.assertTrue("增益图饱和过多 ${pct}%", pct < 60.0)  // 下半全白本就该接近满，上限放宽
+        org.junit.Assert.assertTrue(q.maxRec > 1.0)
+    }
+
+    @Test
     fun grayJpegEncoderProducesSingleChannelJpeg() {
         // 产出写到 /tmp，由外部 PIL + ImageIO 探针校验（分量数=1、PSNR、UltraHDR 识别）
         val w = 128; val h = 128

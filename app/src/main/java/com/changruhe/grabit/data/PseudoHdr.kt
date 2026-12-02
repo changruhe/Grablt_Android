@@ -17,7 +17,7 @@ import kotlin.math.pow
  * 仅用于明确为 HDR 的笔记（uhdr 路径 / wgth 样式），SDR 笔记不做处理。
  */
 object PseudoHdr {
-    const val STRENGTH = 2.5
+    const val STRENGTH = 4.0
     private const val OFFSET = 1.0 / 64.0
 
     private fun srgbToLinear(c: Double): Double =
@@ -48,22 +48,29 @@ object PseudoHdr {
     fun gainmapPixels(px: IntArray, w: Int, h: Int): Quad {
         val gw = w / 2
         val gh = h / 2
-        val gmPix = ByteArray(gw * gh)
+        // 两遍：先算所有像素的 rec 并取最大值，再按最终 maxRec 归一化
+        //（单遍边算边归一化会让前半部分像素被截断到 255，增益图整张报废）
+        val rec = DoubleArray(gw * gh)
         var maxRec = 0.05
         for (gy in 0 until gh) {
             for (gx in 0 until gw) {
                 val x = min(gx * 2, w - 1)
                 val y = min(gy * 2, h - 1)
                 val p = px[y * w + x]
-                val lr = srgbToLinear((p shr 16 and 0xFF).toDouble())
-                val lg = srgbToLinear((p shr 8 and 0xFF).toDouble())
-                val lb = srgbToLinear((p and 0xFF).toDouble())
+                // srgbToLinear 期望 0~1 输入
+                val lr = srgbToLinear((p shr 16 and 0xFF) / 255.0)
+                val lg = srgbToLinear((p shr 8 and 0xFF) / 255.0)
+                val lb = srgbToLinear((p and 0xFF) / 255.0)
                 val l = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb
                 val g = 1.0 + STRENGTH * smoothstep(0.20, 1.0, l).pow(1.3)
-                val rec = Math.log((l * g + OFFSET) / (l + OFFSET)) / Math.log(2.0)
-                if (rec > maxRec) maxRec = rec
-                gmPix[gy * gw + gx] = ((rec / maxRec * 255.0) + 0.5).toInt().coerceIn(0, 255).toByte()
+                val r = Math.log((l * g + OFFSET) / (l + OFFSET)) / Math.log(2.0)
+                rec[gy * gw + gx] = r
+                if (r > maxRec) maxRec = r
             }
+        }
+        val gmPix = ByteArray(gw * gh)
+        for (i in 0 until gw * gh) {
+            gmPix[i] = ((rec[i] / maxRec * 255.0) + 0.5).toInt().coerceIn(0, 255).toByte()
         }
         return Quad(maxRec, gmPix, gw, gh)
     }
