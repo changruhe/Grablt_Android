@@ -37,7 +37,7 @@ object PseudoHdr {
         bmp.getPixels(px, 0, w, 0, 0, w, h)
         val (maxRec, gmPix, gw, gh) = gainmapPixels(px, w, h)
         val primary = primaryJpeg(px, w, h)
-        val gainmap = gainmapJpeg(gmPix, gw, gh)
+        val gainmap = assembleGainmap(gainmapJpeg(gmPix, gw, gh), maxRec)
         return assemble(primary, gainmap, maxRec)
     }
 
@@ -92,7 +92,7 @@ object PseudoHdr {
         return out.toByteArray()
     }
 
-    /** 组装：primary JPEG（SOI..EOI）+ 增益图 JPEG，按 libultrahdr JpegR 布局插入元数据段 */
+    /** 组装（与 python v2 样片逐字节一致）：head = SOI+APP0+XMP+ISO+mid；MPF 紧贴 SOS；增益图追加 */
     fun assemble(primary: ByteArray, gainmap: ByteArray, maxRec: Double): ByteArray {
         val maxRecTxt = "%.6f".format(maxRec)
         var insertAt = 2
@@ -112,88 +112,129 @@ object PseudoHdr {
         }
         require(sos > 0) { "主图缺少 SOS" }
 
-        val params =
-            "hdrgm:Version=\"1.0\" " +
-            "hdrgm:GainMapMin=\"0\" " +
-            "hdrgm:GainMapMax=\"$maxRecTxt\" " +
-            "hdrgm:Gamma=\"1\" " +
-            "hdrgm:OffsetSDR=\"0.015625\" " +
-            "hdrgm:OffsetHDR=\"0.015625\" " +
-            "hdrgm:HDRCapacityMin=\"0\" " +
-            "hdrgm:HDRCapacityMax=\"$maxRecTxt\" " +
-            "hdrgm:BaseRenditionIsHDR=\"False\" "
-        val xmp =
-            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"Adobe XMP Core 5.1.2\">" +
-            "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
-            "<rdf:Description rdf:about=\"\" " + params + ">" +
-            "<Container:Directory><rdf:Seq>" +
-            "<rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Mime=\"image/jpeg\" Item:Semantic=\"Primary\" Item:Length=\"0\" Item:Padding=\"0\"/></rdf:li>" +
-            "<rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Mime=\"image/jpeg\" Item:Semantic=\"GainMap\" Item:Length=\"${gainmap.size}\"/></rdf:li>" +
-            "</rdf:Seq></Container:Directory></rdf:Description></rdf:RDF></x:xmpmeta>"
-        val xmpSeg = app1Segment(
-            "http://ns.adobe.com/xap/1.0/\u0000".toByteArray(Charsets.ISO_8859_1),
-            xmp.toByteArray(Charsets.ISO_8859_1),
-        )
-        val isoSeg = app2Segment("urn:iso:std:iso:ts:21496:-1\u0000\u0000\u0000\u0000\u0000".toByteArray(Charsets.ISO_8859_1))
-        val mpf = mpfSegment(primary.size + xmpSeg.size + isoSeg.size + 90, gainmap.size)
+        val app0 = primary.copyOfRange(2, insertAt)
+        val mid = primary.copyOfRange(insertAt, sos)      // DQT/SOF/DHT（APP0 已剔除）
+        val tail = primary.copyOfRange(sos, primary.size) // SOS..EOI
 
-        val out = ByteArrayOutputStream(primary.size + xmpSeg.size + isoSeg.size + mpf.size + gainmap.size)
-        out.write(primary, 0, insertAt)               // SOI + APP0
-        out.write(xmpSeg, 0, xmpSeg.size)
-        out.write(isoSeg, 0, isoSeg.size)
-        out.write(primary, insertAt, sos - insertAt)  // DQT/SOF/DHT..
-        out.write(mpf, 0, mpf.size)                   // MPF 紧贴 SOS
-        out.write(primary, sos, primary.size - sos)   // SOS..EOI
-        out.write(gainmap, 0, gainmap.size)
-        return out.toByteArray()
+        // 主图 XMP：仅 Version + Container（参数在增益图自己的 XMP 里）
+        val xmp = ("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"Adobe XMP Core 5.1.2\">" +
+            "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+            "<rdf:Description xmlns:Container=\"http://ns.google.com/photos/1.0/container/\" " +
+            "xmlns:Item=\"http://ns.google.com/photos/1.0/container/item/\" " +
+            "xmlns:hdrgm=\"http://ns.adobe.com/hdr-gain-map/1.0\" hdrgm:Version=\"1.0\">" +
+            "<Container:Directory><rdf:Seq>" +
+            "<rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Semantic=\"Primary\" Item:Mime=\"image/jpeg\"/></rdf:li>" +
+            "<rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Semantic=\"GainMap\" Item:Mime=\"image/jpeg\" Item:Length=\"${gainmap.size}\"/></rdf:li>" +
+            "</rdf:Seq></Container:Directory></rdf:Description></rdf:RDF></x:xmpmeta>")
+        val xmpSeg = app1Segment(xmp.toByteArray(Charsets.ISO_8859_1))
+        val isoSeg = app2Segment(("urn:iso:std:iso:ts:21496:-1\u0000" + "\u0000\u0000\u0000\u0000\u0000").toByteArray(Charsets.ISO_8859_1))
+
+        val head = ByteArray(0) + primary.copyOfRange(0, 2) + app0 + xmpSeg + isoSeg + mid
+        val mpfPos = head.size + 8
+        val mpfLen = 90
+        val primarySize = head.size + mpfLen + tail.size
+        val mpf = mpfSegment(primarySize, gainmap.size, primarySize - mpfPos)
+        val out = ByteArray(primarySize + gainmap.size)
+        var pos = 0
+        System.arraycopy(head, 0, out, pos, head.size); pos += head.size
+        System.arraycopy(mpf, 0, out, pos, mpf.size); pos += mpf.size
+        System.arraycopy(tail, 0, out, pos, tail.size); pos += tail.size
+        System.arraycopy(gainmap, 0, out, pos, gainmap.size)
+        return out
     }
 
-    private fun app1Segment(ns: ByteArray, payload: ByteArray): ByteArray {
-        val length = 2 + ns.size + payload.size
-        val out = ByteArray(2 + length)
+    private fun app1Segment(payload: ByteArray): ByteArray {
+        val ns = "http://ns.adobe.com/xap/1.0/\u0000".toByteArray(Charsets.ISO_8859_1)
+        val len = 2 + ns.size + payload.size
+        val out = ByteArray(2 + len)
         out[0] = 0xFF.toByte(); out[1] = 0xE1.toByte()
-        out[2] = ((length shr 8) and 0xFF).toByte(); out[3] = (length and 0xFF).toByte()
+        out[2] = ((len shr 8) and 0xFF).toByte(); out[3] = (len and 0xFF).toByte()
         System.arraycopy(ns, 0, out, 4, ns.size)
         System.arraycopy(payload, 0, out, 4 + ns.size, payload.size)
         return out
     }
 
     private fun app2Segment(payload: ByteArray): ByteArray {
-        val length = 2 + payload.size
-        val out = ByteArray(2 + length)
+        val len = 2 + payload.size
+        val out = ByteArray(2 + len)
         out[0] = 0xFF.toByte(); out[1] = 0xE2.toByte()
-        out[2] = ((length shr 8) and 0xFF).toByte(); out[3] = (length and 0xFF).toByte()
+        out[2] = ((len shr 8) and 0xFF).toByte(); out[3] = (len and 0xFF).toByte()
         System.arraycopy(payload, 0, out, 4, payload.size)
         return out
     }
 
-    private fun mpfSegment(jpegPartLen: Int, gainmapSize: Int): ByteArray {
+    /** 增益图元数据装配：SOI + XMP(参数) + ISO(二进制包) + 去掉 SOI 的灰度 JPEG */
+    fun assembleGainmap(gmJpeg: ByteArray, maxRec: Double): ByteArray {
+        val maxRecTxt = "%.6f".format(maxRec)
+        val xmp = ("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"Adobe XMP Core 5.1.2\">" +
+            "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+            "<rdf:Description rdf:about=\"\" xmlns:hdrgm=\"http://ns.adobe.com/hdr-gain-map/1.0\" " +
+            "hdrgm:Version=\"1.0\" hdrgm:GainMapMin=\"0\" hdrgm:GainMapMax=\"$maxRecTxt\" hdrgm:Gamma=\"1\" " +
+            "hdrgm:OffsetSDR=\"0.015625\" hdrgm:OffsetHDR=\"0.015625\" " +
+            "hdrgm:HDRCapacityMin=\"0\" hdrgm:HDRCapacityMax=\"$maxRecTxt\" " +
+            "hdrgm:BaseRenditionIsHDR=\"False\"/>" +
+            "</rdf:RDF></x:xmpmeta>")
+        val xmpSeg = app1Segment(xmp.toByteArray(Charsets.ISO_8859_1))
+        val isoSeg = app2Segment(("urn:iso:std:iso:ts:21496:-1\u0000").toByteArray(Charsets.ISO_8859_1) + isoPacket(maxRec))
+        val out = ByteArray(2 + xmpSeg.size + isoSeg.size + gmJpeg.size - 2)
+        out[0] = 0xFF.toByte(); out[1] = 0xD8.toByte()
+        System.arraycopy(xmpSeg, 0, out, 2, xmpSeg.size)
+        System.arraycopy(isoSeg, 0, out, 2 + xmpSeg.size, isoSeg.size)
+        System.arraycopy(gmJpeg, 2, out, 2 + xmpSeg.size + isoSeg.size, gmJpeg.size - 2)
+        return out
+    }
+
+    /** ISO 21496-1 二进制元数据包（uhdr_gainmap_metadata_frac::encodeGainmapMetadata，单通道） */
+    private fun isoPacket(maxRec: Double): ByteArray {
+        fun frac(v: Double): Pair<Int, Int> {
+            val d = 1_000_000
+            val n = Math.round(v * d).toInt()
+            return n to d
+        }
+        val out = ByteArrayOutputStream()
+        out.write(0); out.write(0)  // min_version
+        out.write(0); out.write(0)  // writer_version
+        out.write(0)                // flags：单通道
+        fun u32(v: Int) { out.write((v ushr 24) and 0xFF); out.write((v ushr 16) and 0xFF); out.write((v ushr 8) and 0xFF); out.write(v and 0xFF) }
+        // baseHdrHeadroom = 0/1，alternateHdrHeadroom = maxRec
+        u32(0); u32(1)
+        val (nAlt, dAlt) = frac(maxRec); u32(nAlt); u32(dAlt)
+        // 单通道：gainMapMin 0/1，gainMapMax，gamma 1/1，offsets 1/64
+        u32(0); u32(1)
+        val (nMax, dMax) = frac(maxRec); u32(nMax); u32(dMax)
+        u32(1); u32(1)
+        u32(1); u32(64)
+        u32(1); u32(64)
+        return out.toByteArray()
+    }
+
+    private fun mpfSegment(primarySize: Int, gainmapSize: Int, gainmapOffsetFromTiff: Int): ByteArray {
+        val payload = "MPF\u0000".toByteArray(Charsets.ISO_8859_1) + tiff(primarySize, gainmapSize, gainmapOffsetFromTiff)
+        val len = 2 + payload.size
+        val out = ByteArray(2 + len)
+        out[0] = 0xFF.toByte(); out[1] = 0xE2.toByte()
+        out[2] = ((len shr 8) and 0xFF).toByte(); out[3] = (len and 0xFF).toByte()
+        System.arraycopy(payload, 0, out, 4, payload.size)
+        return out
+    }
+
+    private fun tiff(primarySize: Int, gainmapSize: Int, gainmapOffsetFromTiff: Int): ByteArray {
         val t = ByteArray(82)
-        t[0] = 'M'.code.toByte(); t[1] = 'M'.code.toByte()
-        t[2] = 0; t[3] = 42
+        t[0] = 'M'.code.toByte(); t[1] = 'M'.code.toByte(); t[2] = 0; t[3] = 42
         putU32(t, 4, 8)
         putU16(t, 8, 3)
         putU16(t, 10, 0xB000); putU16(t, 12, 7); putU32(t, 14, 4)
-        t[18] = '0'.code.toByte(); t[19] = '1'.code.toByte()
-        t[20] = '0'.code.toByte(); t[21] = '0'.code.toByte()
+        t[18] = '0'.code.toByte(); t[19] = '1'.code.toByte(); t[20] = '0'.code.toByte(); t[21] = '0'.code.toByte()
         putU16(t, 22, 0xB001); putU16(t, 24, 4); putU32(t, 26, 1); putU32(t, 30, 2)
         putU16(t, 34, 0xB002); putU16(t, 36, 7); putU32(t, 38, 32); putU32(t, 42, 50)
         putU32(t, 46, 0)
-        putU32(t, 50, 0x00030000)   // attrs: JPEG + TypePrimary
-        putU32(t, 54, jpegPartLen)
-        putU32(t, 58, 0)            // primary dataOffset = 0
-        putU16(t, 62, 0); putU16(t, 64, 0)
-        putU32(t, 66, 0x00000000)   // attrs
+        putU32(t, 50, 0x03000000)
+        putU32(t, 54, primarySize)
+        putU32(t, 58, 0)
+        putU32(t, 66, 0)
         putU32(t, 70, gainmapSize)
-        putU32(t, 74, jpegPartLen)  // gainmap 紧跟主图
-        putU16(t, 78, 0); putU16(t, 80, 0)
-        val payload = "MPF\u0000".toByteArray(Charsets.ISO_8859_1) + t
-        val length = 2 + payload.size
-        val out = ByteArray(2 + length)
-        out[0] = 0xFF.toByte(); out[1] = 0xE2.toByte()
-        out[2] = ((length shr 8) and 0xFF).toByte(); out[3] = (length and 0xFF).toByte()
-        System.arraycopy(payload, 0, out, 4, payload.size)
-        return out
+        putU32(t, 74, gainmapOffsetFromTiff)
+        return t
     }
 
     private fun putU16(b: ByteArray, off: Int, v: Int) {

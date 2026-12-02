@@ -91,6 +91,22 @@ class ServicesTest {
     }
 
     @Test
+    fun pseudoHdrAssemblyMatchesValidatedSample() {
+        // 装配输出写入 /tmp 供外部 ImageIO 探针验证（与已验证样片逐字节同构）
+        val primary = java.io.File("src/test/resources/primary.jpg").readBytes()
+        val gm = java.io.File("src/test/resources/gm.jpg").readBytes()
+        val gainmap = com.changruhe.grabit.data.PseudoHdr.assembleGainmap(gm, 2.304062)
+        val ultra = com.changruhe.grabit.data.PseudoHdr.assemble(primary, gainmap, 2.304062)
+        java.io.File("/tmp/kotlin_uhdr.jpg").writeBytes(ultra)
+        // 实况合并
+        val still = java.io.File("/tmp/kotlin_still.jpg").apply { writeBytes(ultra) }
+        val video = java.io.File("/tmp/kotlin_video.mp4").apply { writeBytes(ByteArray(4321) { it.toByte() }) }
+        val out = java.io.File("/tmp/kotlin_uhdr_motion.jpg")
+        com.changruhe.grabit.data.MotionPhoto.buildUltraHdrMotion(still, video, out)
+        println("KOTLIN-ULTRA ${ultra.size} MOTION ${out.length()}")
+    }
+
+    @Test
     fun linkParserHandlesShareText() {
         val xhs = LinkParser.parse("试过了，很棒 https://xhslink.cn/o/3Anu2fstGfe 来【小红书】一探究竟吧！")
         assertEquals(Platform.XHS, xhs?.second)

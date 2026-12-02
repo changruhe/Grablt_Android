@@ -369,113 +369,102 @@ object MotionPhoto {
 
     /**
      * HDR 实况合成：静图已是 UltraHDR（含增益图），在其 XMP 上合并实况标记
-     * （GCamera MotionPhoto 系列属性 + Container MotionPhoto 条目），视频追加在增益图之后。
-     * 布局与 OPPO 原生 HDR 实况一致：主图 / 增益图 / 实况视频。
+     * （GCamera MotionPhoto/MicroVideo 系列属性 + OpCamera + Container MotionPhoto 条目），
+     * 视频追加在增益图之后。布局与 OPPO 原生 HDR 实况一致：主图 / 增益图 / 实况视频。
      */
     fun buildUltraHdrMotion(ultraHdrStill: File, video: File, output: File): File {
         val ultra = ultraHdrStill.readBytes()
         val videoBytes = video.readBytes()
         val vlen = videoBytes.size
-
-        // 定位 XMP 段（第一个 APP1，紧跟 SOI/APP0 之后；PseudoHdr 布局固定：SOI+APP0+XMP）
-        var xmpStart = -1
-        var xmpEnd = -1
-        var off = 2
-        while (off + 4 <= ultra.size) {
-            if (ultra[off] != 0xFF.toByte()) break
-            val m = ultra[off + 1].toInt() and 0xFF
-            if (m == 0xD9 || m == 0xDA) break
-            val size = ((ultra[off + 2].toInt() and 0xFF) shl 8) or (ultra[off + 3].toInt() and 0xFF)
-            if (m == 0xE1) {
-                val payload = ultra.sliceArray(off + 4 until off + 2 + size)
-                if (String(payload, 0, 28, Charsets.ISO_8859_1) == "http://ns.adobe.com/xap/1.0/\u0000".dropLast(1) + "\u0000") {
-                    xmpStart = off
-                    xmpEnd = off + 2 + size
-                }
-                break
-            }
-            off += 2 + size
-        }
-        require(xmpStart >= 0) { "UltraHDR 静图缺少 XMP" }
-
+        val ns = (" xmlns:GCamera=\"http://ns.google.com/photos/1.0/camera/\" " +
+            "xmlns:OpCamera=\"http://ns.oplus.com/photos/1.0/camera/\"").toByteArray(Charsets.ISO_8859_1)
         val attrs = (" GCamera:MotionPhoto=\"1\" GCamera:MotionPhotoVersion=\"1\" " +
             "GCamera:MotionPhotoPresentationTimestampUs=\"0\" " +
+            "GCamera:MicroVideo=\"1\" GCamera:MicroVideoOffset=\"$vlen\" " +
             "OpCamera:MotionPhotoPrimaryPresentationTimestampUs=\"0\" " +
             "OpCamera:MotionPhotoOwner=\"xhs\" OpCamera:OLivePhotoVersion=\"2\" " +
             "OpCamera:VideoLength=\"$vlen\"").toByteArray(Charsets.ISO_8859_1)
         val li = ("<rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Mime=\"video/mp4\" " +
             "Item:Semantic=\"MotionPhoto\" Item:Length=\"$vlen\"/></rdf:li>").toByteArray(Charsets.ISO_8859_1)
 
-        // XMP 内两处插入：rdf:Description 属性区 + Container GainMap 条目之后
-        val descAnchor = "hdrgm:BaseRenditionIsHDR=\"False\"".toByteArray(Charsets.ISO_8859_1)
-        var descPos = indexOf(ultra, descAnchor, xmpStart, xmpEnd)
-        require(descPos > 0) { "XMP 缺少 hdrgm 描述" }
-        descPos += descAnchor.size
-        // rdf:Description 的 '>' 在属性区之后
-        var gt = descPos
-        while (ultra[gt] != '>'.code.toByte()) gt++
-        val attrsInsertAbs = gt + 1
+        // 定位 XMP 段（PseudoHdr 布局：SOI+APP0+XMP，扫 APP1 找 adobe 命名空间）
+        var xmpSegAt = -1
+        var scan0 = 2
+        while (scan0 + 4 <= ultra.size) {
+            if (ultra[scan0] != 0xFF.toByte()) break
+            val m0 = ultra[scan0 + 1].toInt() and 0xFF
+            if (m0 == 0xD9 || m0 == 0xDA) break
+            val l0 = ((ultra[scan0 + 2].toInt() and 0xFF) shl 8) or (ultra[scan0 + 3].toInt() and 0xFF)
+            if (m0 == 0xE1 && l0 > 31 && String(ultra, scan0 + 4, 28, Charsets.ISO_8859_1) == "http://ns.adobe.com/xap/1.0/") {
+                xmpSegAt = scan0
+                break
+            }
+            scan0 += 2 + l0
+        }
+        require(xmpSegAt >= 0) { "UltraHDR 静图缺少 XMP" }
+        val xmpLen = ((ultra[xmpSegAt + 2].toInt() and 0xFF) shl 8) or (ultra[xmpSegAt + 3].toInt() and 0xFF)
+        val xmpStart = xmpSegAt + 4 + 29   // marker+len+ns
+        val xmpEnd = xmpSegAt + 2 + xmpLen
+        val xmpLenPos = xmpSegAt + 2
 
+        // 插入点 1：hdrgm:Version 属性之后（rdf:Description 属性区，追加命名空间与实况标记）
+        val verAnchor = "hdrgm:Version=\"1.0\"".toByteArray(Charsets.ISO_8859_1)
+        val verPos = indexOfBytes(ultra, verAnchor, xmpStart, xmpEnd)
+        require(verPos > 0) { "XMP 缺少 hdrgm:Version" }
+        val attrsAt = verPos + verAnchor.size
+        // 插入点 2：GainMap 条目的 </rdf:li> 之后
         val gmAnchor = "Item:Semantic=\"GainMap\"".toByteArray(Charsets.ISO_8859_1)
-        var gmEnd = indexOf(ultra, gmAnchor, xmpStart, xmpEnd)
-        require(gmEnd > 0) { "XMP 缺少 GainMap 条目" }
-        gmEnd += gmAnchor.size
-        val liEndRaw = indexOf(ultra, "</rdf:li>".toByteArray(), gmEnd, xmpEnd)
-        require(liEndRaw > 0) { "XMP 缺少 rdf:li 结束" }
-        val liEnd = liEndRaw + "</rdf:li>".length
+        val gmPos = indexOfBytes(ultra, gmAnchor, xmpStart, xmpEnd)
+        require(gmPos > 0) { "XMP 缺少 GainMap 条目" }
+        val liEnd = indexOfBytes(ultra, "</rdf:li>".toByteArray(Charsets.ISO_8859_1), gmPos, xmpEnd)
+        require(liEnd > 0) { "XMP 缺少条目结束" }
+        val liEndAbs = liEnd + "</rdf:li>".length
 
-        // 先插后面的（li），再插前面的（attrs），偏移互不影响
-        val out = ByteArrayOutputStream(ultra.size + attrs.size + li.size + vlen)
-        out.write(ultra, 0, liEnd)
-        out.write(li, 0, li.size)
-        out.write(ultra, liEnd, attrsInsertAbs - liEnd)
+        val inserted = ns.size + attrs.size + li.size
+        // XMP 段长度字段 +inserted；MPF 的主图 size 与增益图 offset 均 +inserted（XMP 在它们之前）
+        val out = ByteArrayOutputStream(ultra.size + inserted + vlen)
+        // 先拷贝并修正 XMP 长度
+        val head = ultra.copyOfRange(0, xmpStart)
+        val newXmpLen = xmpLen + inserted
+        head[xmpLenPos] = ((newXmpLen shr 8) and 0xFF).toByte()
+        head[xmpLenPos + 1] = (newXmpLen and 0xFF).toByte()
+        out.write(head, 0, head.size)
+        out.write(ultra, xmpStart, attrsAt - xmpStart)
+        out.write(ns, 0, ns.size)
         out.write(attrs, 0, attrs.size)
-        out.write(ultra, attrsInsertAbs, ultra.size - attrsInsertAbs)
+        out.write(ultra, attrsAt, liEndAbs - attrsAt)
+        out.write(li, 0, li.size)
+        // 其余部分：修正 MPF（主图 size + 偏移）
+        val rest = ultra.copyOfRange(liEndAbs, ultra.size)
+        patchMpf(rest, inserted)
+        out.write(rest, 0, rest.size)
         out.write(videoBytes, 0, videoBytes.size)
-
         output.outputStream().use { it.write(out.toByteArray()) }
         return output
     }
 
-    private fun indexOf(data: ByteArray, needle: ByteArray, from: Int, to: Int): Int {
-        var i = from
-        while (i + needle.size <= to) {
-            var ok = true
-            for (k in needle.indices) if (data[i + k] != needle[k]) { ok = false; break }
-            if (ok) return i
-            i++
+    /** MPF 里主图 size 与增益图 offset 都要加上插入的字节数 */
+    private fun patchMpf(rest: ByteArray, delta: Int) {
+        var off = 0
+        while (off + 4 <= rest.size) {
+            if (rest[off] != 0xFF.toByte()) break
+            val m = rest[off + 1].toInt() and 0xFF
+            if (m == 0xD9 || m == 0xDA) break
+            val len = ((rest[off + 2].toInt() and 0xFF) shl 8) or (rest[off + 3].toInt() and 0xFF)
+            if (m == 0xE2 && off + 4 + 4 <= rest.size && rest[off + 4] == 'M'.code.toByte() && rest[off + 5] == 'P'.code.toByte()) {
+                // TIFF 头在 off+8；主图 size @+54，增益图 offset @+74
+                fun add32(pos: Int) {
+                    val v = getU32(rest, pos) + delta
+                    rest[pos] = ((v shr 24) and 0xFF).toByte(); rest[pos + 1] = ((v shr 16) and 0xFF).toByte()
+                    rest[pos + 2] = ((v shr 8) and 0xFF).toByte(); rest[pos + 3] = (v and 0xFF).toByte()
+                }
+                add32(off + 8 + 54)
+                add32(off + 8 + 74)
+                return
+            }
+            off += 2 + len
         }
-        return -1
     }
-
-    private fun indexOfFrom(data: ByteArray, needle: ByteArray, from: Int, to: Int): Int = indexOf(data, needle, from, to)
-
-    private fun mpfTiffSize() = 4 + 44
-
-    /** 最小 MPF（多图索引）：版本 0100 + 单 Primary 条目，TIFF 大端，MPEntry 在 TIFF 偏移 28 */
-    private fun mpfTiff(jpegPartLength: Int): ByteArray {
-        val t = ByteArray(44)
-        t[0] = 'M'.code.toByte(); t[1] = 'M'.code.toByte()
-        t[2] = 0; t[3] = 42
-        putU32(t, 4, 8)
-        putU16(t, 8, 1)
-        putU16(t, 10, 0xB000)
-        putU16(t, 12, 7)
-        putU32(t, 14, 4)
-        t[18] = '0'.code.toByte(); t[19] = '1'.code.toByte()
-        t[20] = '0'.code.toByte(); t[21] = '0'.code.toByte()
-        putU32(t, 22, 0)
-        putU32(t, 28, 0)
-        putU32(t, 32, jpegPartLength)
-        putU32(t, 36, 0)
-        return "MPF\u0000".toByteArray(Charsets.ISO_8859_1) + t
-    }
-
-    private fun putU16(b: ByteArray, off: Int, v: Int) {
-        b[off] = ((v shr 8) and 0xFF).toByte(); b[off + 1] = (v and 0xFF).toByte()
-    }
-
-    private const val ISO_21496_PAYLOAD = "urn:iso:std:iso:ts:21496:-1\u0000\u0000\u0000\u0000\u0000"
 
     private fun indexOfBytes(data: ByteArray, needle: ByteArray, from: Int, to: Int): Int {
         var i = from
@@ -487,6 +476,8 @@ object MotionPhoto {
         }
         return -1
     }
+
+    private const val ISO_21496_PAYLOAD = "urn:iso:std:iso:ts:21496:-1\u0000\u0000\u0000\u0000\u0000"
 
     private fun app2Segment(payload: ByteArray): ByteArray {
         val length = 2 + payload.size
