@@ -135,6 +135,20 @@ object XhsService {
         return out
     }
 
+    /** 实况视频流带 hdrType>0 即为 HDR 实况 */
+    private fun hasHdrStream(img: JSONObject): Boolean {
+        val stream = img.optJSONObject("stream") ?: return false
+        for (codec in stream.keys()) {
+            val arr = stream.optJSONArray(codec) ?: continue
+            for (i in 0 until arr.length()) {
+                val v = arr.optJSONObject(i) ?: continue
+                if ((v.intOr("hdrType").takeIf { it > 0 }) != null) return true
+                if ((v.intOr("hdr_type").takeIf { it > 0 }) != null) return true
+            }
+        }
+        return false
+    }
+
     fun buildResult(note: JSONObject, link: String): ExtractionResult {
         val title = note.str("title") ?: note.str("desc")?.take(30) ?: ""
         val author = note.optJSONObject("user")?.str("nickname") ?: note.optJSONObject("user")?.str("nickName")
@@ -143,11 +157,12 @@ object XhsService {
             ?: note.objects("imageList").firstOrNull()?.let { pickImageUrl(it) }
         val items = mutableListOf<MediaItem>()
         val type = note.str("type") ?: ""
-        // HDR 判定：fileId/URL 含 uhdr 路径，或桌面版样式后缀含 wgth（增益图真 HDR 图文）
+        // HDR 判定：fileId/URL 含 uhdr 路径（UltraHDR 上传）、视频流 hdrType>0（HDR 实况）、
+        // 或样式后缀含 wgth（旧版增益图样式）。普通 SDR 图文网页渠道无任何 HDR 标识，不做转换。
         val isHdrNote = note.objects("imageList").any { img ->
             val blob = (img.str("fileId") ?: "") + "\n" +
                 img.objects("infoList").joinToString("\n") { it.str("url") ?: "" } + "\n" + (img.str("url") ?: "")
-            blob.contains("uhdr") || blob.contains("wgth")
+            blob.contains("uhdr") || blob.contains("wgth") || hasHdrStream(img)
         }
 
         if (type == "video") {
