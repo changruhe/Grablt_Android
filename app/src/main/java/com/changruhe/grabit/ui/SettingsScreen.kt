@@ -208,6 +208,10 @@ private data class ChangelogEntry(val version: String, val notes: List<String>)
 
 /** 更新日志（新版本在前） */
 private val changelogEntries = listOf(
+    ChangelogEntry("1.1.3", listOf(
+        "修复 HDR 笔记下载后相册不显示 HDR 效果",
+        "HDR 强度调整为适中（3.5）",
+    )),
     ChangelogEntry("1.1.2", listOf(
         "小红书实况照片兼容 OPPO 相册识别",
         "修复抖音图文链接无法解析作品 ID",

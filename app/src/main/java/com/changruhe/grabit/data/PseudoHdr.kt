@@ -17,7 +17,7 @@ import kotlin.math.pow
  * 仅用于明确为 HDR 的笔记（uhdr 路径 / wgth 样式），SDR 笔记不做处理。
  */
 object PseudoHdr {
-    const val STRENGTH = 3.8
+    const val STRENGTH = 3.5
     private const val OFFSET = 1.0 / 64.0
 
     private fun srgbToLinear(c: Double): Double =
