@@ -148,6 +148,10 @@ class ServicesTest {
         val xhs = LinkParser.parse("试过了，很棒 https://xhslink.cn/o/3Anu2fstGfe 来【小红书】一探究竟吧！")
         assertEquals(Platform.XHS, xhs?.second)
         assertEquals("https://xhslink.cn/o/3Anu2fstGfe", xhs?.first)
+        // 用户反馈：xhslink.com 短链（此前只认 .cn）未被识别
+        val xhsCom = LinkParser.parse("宇航员简笔画｜A4双栏涂色练习页✨线稿+参 适合小学生... https://xhslink.com/o/68umLLcg3TJ 打开【小红书】，这篇笔记值得一看~")
+        assertEquals(Platform.XHS, xhsCom?.second)
+        assertEquals("https://xhslink.com/o/68umLLcg3TJ", xhsCom?.first)
         val dy = LinkParser.parse("7.66 复制打开抖音 https://v.douyin.com/hYRKMM8uNeE/ :8pm dAT:/ 12/22 R@K.jc")
         assertEquals(Platform.DOUYIN, dy?.second)
         assertEquals("https://v.douyin.com/hYRKMM8uNeE/", dy?.first)

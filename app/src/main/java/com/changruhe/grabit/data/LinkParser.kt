@@ -2,7 +2,7 @@ package com.changruhe.grabit.data
 
 object LinkParser {
     private val patterns: List<Pair<Platform, Regex>> = listOf(
-        Platform.XHS to Regex("""https?://[^\s"'<>]*xhslink\.cn/[^\s"'<>]+""", RegexOption.IGNORE_CASE),
+        Platform.XHS to Regex("""https?://[^\s"'<>]*xhslink\.(?:cn|com)/[^\s"'<>]+""", RegexOption.IGNORE_CASE),
         Platform.XHS to Regex("""https?://[^\s"'<>]*xiaohongshu\.com/[^\s"'<>]+""", RegexOption.IGNORE_CASE),
         Platform.DOUYIN to Regex("""https?://[^\s"'<>]*v\.douyin\.com/[^\s"'<>]+""", RegexOption.IGNORE_CASE),
         Platform.DOUYIN to Regex("""https?://[^\s"'<>]*iesdouyin\.com/[^\s"'<>]+""", RegexOption.IGNORE_CASE),
