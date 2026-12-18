@@ -188,6 +188,21 @@ class ServicesTest {
     }
 
     @Test
+    fun xhsParseStateHandlesJsSetExpression() {
+        // 桌面页内嵌 new Set([])（noteFeedback.pendingNoteIds）时 JSON 解析失败 → 回退移动版拿带水印图（用户反馈 2026-12-18）
+        val html = "<script>window.__INITIAL_STATE__={\"note\":{\"noteDetailMap\":{\"x\":{\"note\":{\"noteId\":\"x\",\"type\":\"normal\"," +
+            "\"imageList\":[{\"infoList\":[{\"imageScene\":\"WB_PRV\",\"url\":\"https://sns-webpic-qc.xhscdn.com/a!nd_prv_wgth_webp_3\"}," +
+            "{\"imageScene\":\"WB_DFT\",\"url\":\"https://sns-webpic-qc.xhscdn.com/a!nd_dft_wgth_webp_3\"}]}]}}}}," +
+            "\"noteFeedback\":{\"pendingNoteIds\":new Set([])}}};</script>"
+        val json = XhsService.parseState(html)!!
+        val note = XhsService.locateNote(json, "x")!!
+        val item = XhsService.buildResult(note, "https://xhslink.com/o/x").items.first()
+        assertTrue(item.imageUrl!!.contains("nd_dft"))
+        // wgth 样式后缀不是 HDR 标识：普通截图笔记不能被当 HDR 套伪 HDR
+        org.junit.Assert.assertFalse(item.hdr)
+    }
+
+    @Test
     fun douyinGearScorePrefersWebNormalHigher() {
         assertTrue(DouyinService.gearScore("normal_720_0", 0) > DouyinService.gearScore("low_720_0", 0))
         assertTrue(DouyinService.gearScore("adapt_1080_0_1", 0) > DouyinService.gearScore("normal_720_0", 0))

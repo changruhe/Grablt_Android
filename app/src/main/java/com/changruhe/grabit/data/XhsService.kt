@@ -81,7 +81,10 @@ object XhsService {
         if (end < 0) return null
         var raw = rest.substring(0, end).trim().trimEnd(';')
         if (raw.endsWith("undefined")) raw = raw.dropLast("undefined".length) + "null"
-        for (attempt in listOf(raw, raw.replace("undefined", "null"))) {
+        // 桌面页可能内嵌 JS 表达式 new Set([])（noteFeedback.pendingNoteIds），JSON 解析会直接失败，
+        // 失败即回退移动版拿到带水印图，必须先归一化为数组
+        val noSet = Regex("new Set\\((\\[[^\\]]*\\])\\)").replace(raw.replace("undefined", "null"), "$1")
+        for (attempt in listOf(raw, raw.replace("undefined", "null"), noSet)) {
             try {
                 return JSONObject(attempt)
             } catch (_: Exception) {
@@ -157,12 +160,12 @@ object XhsService {
             ?: note.objects("imageList").firstOrNull()?.let { pickImageUrl(it) }
         val items = mutableListOf<MediaItem>()
         val type = note.str("type") ?: ""
-        // HDR 判定：fileId/URL 含 uhdr 路径（UltraHDR 上传）、视频流 hdrType>0（HDR 实况）、
-        // 或样式后缀含 wgth（旧版增益图样式）。普通 SDR 图文网页渠道无任何 HDR 标识，不做转换。
+        // HDR 判定：fileId/URL 含 uhdr 路径（UltraHDR 上传）、视频流 hdrType>0（HDR 实况）。
+        // 普通 SDR 图文网页渠道无任何 HDR 标识，不做转换。wgth 样式后缀不是 HDR 标识（普通截图笔记也有），勿用。
         val isHdrNote = note.objects("imageList").any { img ->
             val blob = (img.str("fileId") ?: "") + "\n" +
                 img.objects("infoList").joinToString("\n") { it.str("url") ?: "" } + "\n" + (img.str("url") ?: "")
-            blob.contains("uhdr") || blob.contains("wgth") || hasHdrStream(img)
+            blob.contains("uhdr") || hasHdrStream(img)
         }
 
         if (type == "video") {
